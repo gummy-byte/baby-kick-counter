@@ -28,7 +28,7 @@ Verify container health:
 
 ```bash
 docker compose ps
-curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://127.0.0.1:3001/api/health
 ```
 
 Your SQLite database is stored in the named Docker volume `baby_kick_data` (`/app/data/baby-kick-counter.db`).
@@ -41,7 +41,7 @@ iOS Safari requires HTTPS for full PWA installation (`Add to Home Screen`) and `
 
 ```caddyfile
 kicks.yourdomain.com {
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:3001
 }
 ```
 
@@ -56,7 +56,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/kicks.yourdomain.com/privkey.pem;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:3001;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

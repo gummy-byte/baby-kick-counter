@@ -16,5 +16,8 @@ All notable changes to this project will be documented in this file.
 - Added production `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and VPS reverse-proxy guide (`docs/DEPLOYMENT.md`).
 - Added GitHub Actions CI/CD workflow (`.github/workflows/deploy.yml`) to run typecheck, tests, build, and automatic SSH + Docker Compose deployment on pushes to `main`.
 
+### Changed
+- Changed default host bind port in `docker-compose.yml` and `docs/DEPLOYMENT.md` from `3000` to `3001`.
+
 ### Fixed
 - Improved mobile scrolling across pages and modal dialogs (`overflow-x: clip`, `scroll-padding-bottom`, `.safe-pb-nav` safe-area clearance, scrollable `<dialog>` sheets, and removed nested scroll trapping on the History chart SVG).
