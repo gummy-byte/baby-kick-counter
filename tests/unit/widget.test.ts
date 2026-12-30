@@ -4,29 +4,50 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDatabase } from "@/db";
-import { generateScriptableWidgetScript } from "@/lib/widget-script";
+import {
+  generateScriptableWidgetScript,
+  WIDGET_LAYOUT_OPTIONS,
+} from "@/lib/widget-script";
 
 describe("widget script and DB migration", () => {
-  it("generates a syntactically valid interactive Scriptable 1.8+ widget script", () => {
-    const script = generateScriptableWidgetScript(
-      "https://kicks.example.com/",
-      "abc123token"
-    );
-    expect(script).toContain('const APP_URL = "https://kicks.example.com";');
-    expect(script).toContain('const WIDGET_TOKEN = "abc123token";');
-    expect(script).toContain("Authorization: `Bearer ${WIDGET_TOKEN}`");
-    expect(script).toContain("accessoryRectangular");
-    expect(script).toContain("args.widgetAction");
-    expect(script).toContain("addButton");
-    expect(script).toContain("applyTimerStyle");
-    expect(script).toContain("FileManager.local()");
-    expect(script).toContain("/api/widget/action");
-
-    // Verify the generated script has valid async JS syntax (no top-level return errors).
+  it("generates syntactically valid interactive Scriptable 1.8+ scripts for all 4 layout styles", () => {
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
       body: string
     ) => unknown;
-    expect(() => new AsyncFunction(script)).not.toThrow();
+
+    for (const option of WIDGET_LAYOUT_OPTIONS) {
+      const script = generateScriptableWidgetScript(
+        "https://kicks.example.com/",
+        "abc123token",
+        option.id
+      );
+      expect(script).toContain('const APP_URL = "https://kicks.example.com";');
+      expect(script).toContain('const WIDGET_TOKEN = "abc123token";');
+      expect(script).toContain(`const WIDGET_STYLE = "${option.id}";`);
+      expect(script).toContain("Authorization: `Bearer ${WIDGET_TOKEN}`");
+      expect(script).toContain("accessoryRectangular");
+      expect(script).toContain("args.widgetAction");
+      expect(script).toContain("addButton");
+      expect(script).toContain("applyTimerStyle");
+      expect(script).toContain("FileManager.local()");
+      expect(script).toContain("/api/widget/action");
+
+      if (option.id === "ring") {
+        expect(script).toContain('style: "circular"');
+        expect(script).toContain("presentMedium()");
+      } else if (option.id === "bar") {
+        expect(script).toContain('style: "linear"');
+        expect(script).toContain("presentMedium()");
+      } else if (option.id === "minimal") {
+        expect(script).toContain("presentSmall()");
+      } else if (option.id === "dashboard") {
+        expect(script).toContain('todayCard.addText("Today")');
+        expect(script).toContain("presentMedium()");
+      }
+
+      // Verify the generated script has valid async JS syntax (no top-level return errors).
+      expect(() => new AsyncFunction(script)).not.toThrow();
+    }
   });
 
   it("adds widget_token column and active_session table automatically to pre-existing SQLite databases", () => {

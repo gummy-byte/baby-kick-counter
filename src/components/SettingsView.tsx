@@ -286,7 +286,13 @@ export function SettingsView({
         </button>
       </form>
 
-      <WidgetSetupCard initialWidgetToken={initialWidgetToken} />
+      <WidgetSetupCard
+        initialWidgetToken={initialWidgetToken}
+        babyName={babyName.trim() || null}
+        gestationalLabel={gestational?.label ?? null}
+        trimester={gestational?.trimester ?? null}
+        targetKicks={targetKicks}
+      />
 
       {/* Sign out card */}
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">

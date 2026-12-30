@@ -1,19 +1,455 @@
 /**
- * Generates a ready-to-paste iOS Scriptable 1.8+ interactive widget script
- * with local-first FileManager caching, offline tap queue, and live native timer.
+ * Supported iPhone Scriptable 1.8+ widget layout styles.
+ */
+export type WidgetLayoutStyle = "ring" | "bar" | "minimal" | "dashboard";
+
+export interface WidgetLayoutOption {
+  id: WidgetLayoutStyle;
+  name: string;
+  recommendedSize: "Medium" | "Small";
+  description: string;
+}
+
+export const WIDGET_LAYOUT_OPTIONS: readonly WidgetLayoutOption[] = [
+  {
+    id: "ring",
+    name: "Ring + Bar",
+    recommendedSize: "Medium",
+    description: "Circular progress ring on top with a full-width button bar below.",
+  },
+  {
+    id: "bar",
+    name: "Progress Bar",
+    recommendedSize: "Medium",
+    description: "Large counter and timer above a full-width progress bar and buttons.",
+  },
+  {
+    id: "minimal",
+    name: "Minimal",
+    recommendedSize: "Small",
+    description: "Compact small widget with big count, live timer, and quick +1 tap.",
+  },
+  {
+    id: "dashboard",
+    name: "Dashboard",
+    recommendedSize: "Medium",
+    description: "Today's stats and last session cards above a compact tap bar.",
+  },
+] as const;
+
+function buildLayoutRenderFunction(style: WidgetLayoutStyle): string {
+  if (style === "ring") {
+    return `function renderLayout(widget, ctx) {
+  const {
+    titleName,
+    weekLabel,
+    active,
+    last,
+    today,
+    targetKicks,
+    kickCount,
+    progressPct,
+    canInteract,
+    pendingCount,
+  } = ctx;
+
+  widget.setPadding(14, 16, 14, 16);
+
+  // Top row: Circular progress ring on left, title & live timer on right.
+  const top = widget.addStack();
+  top.layoutHorizontally();
+  top.centerAlignContent();
+
+  if (typeof top.addProgress === "function") {
+    const ring = top.addProgress(progressPct, {
+      style: "circular",
+      progressColor: accentColor,
+      trackColor: badgeBg,
+      thickness: 6,
+    });
+    ring.size = new Size(58, 58);
+    ring.centerAlignContent();
+    const ringText = ring.addText(\`\${kickCount}/\${targetKicks}\`);
+    ringText.font = Font.boldSystemFont(14);
+    ringText.textColor = textColor;
+    ringText.minimumScaleFactor = 0.7;
+  } else {
+    const fallbackRing = top.addStack();
+    fallbackRing.size = new Size(58, 58);
+    fallbackRing.cornerRadius = 29;
+    fallbackRing.backgroundColor = badgeBg;
+    fallbackRing.centerAlignContent();
+    const ringText = fallbackRing.addText(\`\${kickCount}/\${targetKicks}\`);
+    ringText.font = Font.boldSystemFont(14);
+    ringText.textColor = accentColor;
+  }
+
+  top.addSpacer(14);
+
+  const info = top.addStack();
+  info.layoutVertically();
+
+  const headerRow = info.addStack();
+  headerRow.layoutHorizontally();
+  headerRow.centerAlignContent();
+  const heading = headerRow.addText(titleName);
+  heading.font = Font.boldSystemFont(16);
+  heading.textColor = textColor;
+  heading.lineLimit = 1;
+  headerRow.addSpacer(8);
+  addBadge(headerRow, weekLabel);
+
+  info.addSpacer(5);
+
+  if (active) {
+    const metaRow = info.addStack();
+    metaRow.layoutHorizontally();
+    metaRow.centerAlignContent();
+    addLiveTimer(metaRow, active, 13, accentColor);
+    const dot = metaRow.addText(
+      pendingCount > 0 ? \`  •  Queued (\${pendingCount})\` : "  •  Synced"
+    );
+    dot.font = Font.systemFont(12);
+    dot.textColor = mutedColor;
+  } else {
+    const summaryText = info.addText(
+      last
+        ? \`Today: \${today.sessionCount}  •  Last: \${last.durationLabel}\`
+        : \`Today: \${today.sessionCount} sessions  •  Ready\`
+    );
+    summaryText.font = Font.systemFont(12);
+    summaryText.textColor = mutedColor;
+    summaryText.lineLimit = 1;
+  }
+
+  widget.addSpacer();
+
+  // Bottom row: Full-width action buttons.
+  const actions = widget.addStack();
+  actions.layoutHorizontally();
+  actions.centerAlignContent();
+
+  if (canInteract) {
+    if (active) {
+      actions.addButton("Undo", { id: "undo" });
+      actions.addSpacer();
+      actions.addButton("Done", { id: "finish" });
+      actions.addSpacer();
+      actions.addButton("+1 Kick", { id: "tap" });
+    } else {
+      const hint = actions.addText(
+        last ? \`Last: \${formatRelativeTime(last.startedAt)}\` : "Tap +1 to begin"
+      );
+      hint.font = Font.systemFont(11);
+      hint.textColor = mutedColor;
+      actions.addSpacer();
+      actions.addButton("+1 Kick", { id: "tap" });
+    }
+  } else {
+    const cta = actions.addText("Tap to open counter →");
+    cta.font = Font.semiboldSystemFont(12);
+    cta.textColor = accentColor;
+  }
+}`;
+  }
+
+  if (style === "bar") {
+    return `function renderLayout(widget, ctx) {
+  const {
+    titleName,
+    weekLabel,
+    active,
+    last,
+    today,
+    targetKicks,
+    kickCount,
+    progressPct,
+    canInteract,
+    pendingCount,
+  } = ctx;
+
+  widget.setPadding(14, 16, 14, 16);
+
+  // Top row: Title left, gestational badge right.
+  const top = widget.addStack();
+  top.layoutHorizontally();
+  top.centerAlignContent();
+  const heading = top.addText(titleName);
+  heading.font = Font.boldSystemFont(15);
+  heading.textColor = textColor;
+  heading.lineLimit = 1;
+  top.addSpacer();
+  addBadge(top, weekLabel);
+
+  widget.addSpacer(6);
+
+  // Middle row: Large counter left, live timer or last session right.
+  const mid = widget.addStack();
+  mid.layoutHorizontally();
+  mid.centerAlignContent();
+  const countText = mid.addText(\`\${kickCount} / \${targetKicks}\`);
+  countText.font = Font.boldSystemFont(24);
+  countText.textColor = textColor;
+  mid.addSpacer();
+  if (active) {
+    addLiveTimer(mid, active, 15, accentColor);
+  } else {
+    const idleInfo = mid.addText(
+      last ? \`Last: \${last.durationLabel}\` : \`Today: \${today.sessionCount}\`
+    );
+    idleInfo.font = Font.mediumSystemFont(13);
+    idleInfo.textColor = mutedColor;
+  }
+
+  widget.addSpacer(6);
+
+  // Full-width linear progress bar.
+  if (typeof widget.addProgress === "function") {
+    const bar = widget.addProgress(progressPct, {
+      style: "linear",
+      progressColor: accentColor,
+      trackColor: badgeBg,
+      thickness: 7,
+    });
+    bar.size = new Size(0, 8);
+  }
+
+  widget.addSpacer();
+
+  // Bottom row: Balanced action strip.
+  const actions = widget.addStack();
+  actions.layoutHorizontally();
+  actions.centerAlignContent();
+
+  if (canInteract) {
+    if (active) {
+      actions.addButton("Undo", { id: "undo" });
+      actions.addSpacer();
+      actions.addButton("Done", { id: "finish" });
+      actions.addSpacer();
+      actions.addButton("+1 Kick", { id: "tap" });
+    } else {
+      const hint = actions.addText(
+        pendingCount > 0
+          ? \`Queued (\${pendingCount})\`
+          : \`Today: \${today.sessionCount} \${today.sessionCount === 1 ? "session" : "sessions"}\`
+      );
+      hint.font = Font.systemFont(11);
+      hint.textColor = mutedColor;
+      actions.addSpacer();
+      actions.addButton("+1 Kick", { id: "tap" });
+    }
+  } else {
+    const cta = actions.addText("Tap to open counter →");
+    cta.font = Font.semiboldSystemFont(12);
+    cta.textColor = accentColor;
+  }
+}`;
+  }
+
+  if (style === "minimal") {
+    return `function renderLayout(widget, ctx) {
+  const {
+    weekLabel,
+    active,
+    last,
+    targetKicks,
+    kickCount,
+    canInteract,
+    pendingCount,
+  } = ctx;
+
+  widget.setPadding(12, 14, 12, 14);
+
+  // Top row: Gestational pill left, live timer right.
+  const top = widget.addStack();
+  top.layoutHorizontally();
+  top.centerAlignContent();
+  addBadge(top, weekLabel);
+  top.addSpacer();
+  if (active) {
+    addLiveTimer(top, active, 12, accentColor);
+  }
+
+  widget.addSpacer();
+
+  // Center: Large count and calm status line.
+  const center = widget.addStack();
+  center.layoutVertically();
+  center.centerAlignContent();
+  const countRow = center.addStack();
+  countRow.addSpacer();
+  const big = countRow.addText(\`\${kickCount} / \${targetKicks}\`);
+  big.font = Font.boldSystemFont(26);
+  big.textColor = textColor;
+  countRow.addSpacer();
+
+  const statusRow = center.addStack();
+  statusRow.addSpacer();
+  const sub = statusRow.addText(
+    active
+      ? pendingCount > 0
+        ? \`Queued (\${pendingCount})\`
+        : "Counting"
+      : last
+        ? \`Last: \${last.durationLabel}\`
+        : "Ready"
+  );
+  sub.font = Font.systemFont(11);
+  sub.textColor = mutedColor;
+  statusRow.addSpacer();
+
+  widget.addSpacer();
+
+  // Bottom row: Quick tap controls.
+  const actions = widget.addStack();
+  actions.layoutHorizontally();
+  actions.centerAlignContent();
+
+  if (canInteract) {
+    if (active) {
+      actions.addButton("Undo", { id: "undo" });
+      actions.addSpacer();
+      actions.addButton("+1", { id: "tap" });
+    } else {
+      actions.addSpacer();
+      actions.addButton("+1 Kick", { id: "tap" });
+      actions.addSpacer();
+    }
+  } else {
+    actions.addSpacer();
+    const cta = actions.addText("Tap to count →");
+    cta.font = Font.semiboldSystemFont(11);
+    cta.textColor = accentColor;
+    actions.addSpacer();
+  }
+}`;
+  }
+
+  // "dashboard" style
+  return `function renderLayout(widget, ctx) {
+  const {
+    weekLabel,
+    trimesterLabel,
+    active,
+    last,
+    today,
+    targetKicks,
+    kickCount,
+    canInteract,
+    pendingCount,
+  } = ctx;
+
+  widget.setPadding(12, 16, 12, 16);
+
+  // Top row: Week/trimester badge left, live timer right.
+  const top = widget.addStack();
+  top.layoutHorizontally();
+  top.centerAlignContent();
+  addBadge(top, trimesterLabel ? \`\${weekLabel} • \${trimesterLabel}\` : weekLabel);
+  top.addSpacer();
+  if (active) {
+    addLiveTimer(top, active, 13, accentColor);
+  } else if (pendingCount > 0) {
+    const q = top.addText(\`Queued (\${pendingCount})\`);
+    q.font = Font.systemFont(11);
+    q.textColor = mutedColor;
+  }
+
+  widget.addSpacer(8);
+
+  // Middle row: Two side-by-side stat tiles.
+  const stats = widget.addStack();
+  stats.layoutHorizontally();
+  stats.spacing = 8;
+
+  const todayCard = stats.addStack();
+  todayCard.layoutVertically();
+  todayCard.backgroundColor = badgeBg;
+  todayCard.cornerRadius = 12;
+  todayCard.setPadding(7, 10, 7, 10);
+  const todayLabel = todayCard.addText("Today");
+  todayLabel.font = Font.mediumSystemFont(10);
+  todayLabel.textColor = mutedColor;
+  todayCard.addSpacer(2);
+  const todayVal = todayCard.addText(
+    \`\${today.sessionCount} \${today.sessionCount === 1 ? "session" : "sessions"}\` +
+      (today.averageDurationLabel ? \` • \${today.averageDurationLabel}\` : "")
+  );
+  todayVal.font = Font.semiboldSystemFont(12);
+  todayVal.textColor = textColor;
+  todayVal.lineLimit = 1;
+  todayVal.minimumScaleFactor = 0.8;
+
+  const lastCard = stats.addStack();
+  lastCard.layoutVertically();
+  lastCard.backgroundColor = badgeBg;
+  lastCard.cornerRadius = 12;
+  lastCard.setPadding(7, 10, 7, 10);
+  const lastLabel = lastCard.addText("Last");
+  lastLabel.font = Font.mediumSystemFont(10);
+  lastLabel.textColor = mutedColor;
+  lastCard.addSpacer(2);
+  const lastVal = lastCard.addText(
+    last ? \`\${last.kickCount}/\${last.targetKicks} in \${last.durationLabel}\` : "No sessions yet"
+  );
+  lastVal.font = Font.semiboldSystemFont(12);
+  lastVal.textColor = textColor;
+  lastVal.lineLimit = 1;
+  lastVal.minimumScaleFactor = 0.8;
+
+  widget.addSpacer();
+
+  // Bottom row: Count on left, Undo + "+1 Kick" on right.
+  const actions = widget.addStack();
+  actions.layoutHorizontally();
+  actions.centerAlignContent();
+
+  const countText = actions.addText(\`\${kickCount}/\${targetKicks}\`);
+  countText.font = Font.boldSystemFont(19);
+  countText.textColor = textColor;
+
+  actions.addSpacer();
+
+  if (canInteract) {
+    if (active) {
+      actions.addButton("Undo", { id: "undo" });
+      actions.addSpacer(8);
+    }
+    actions.addButton("+1 Kick", { id: "tap" });
+  } else {
+    const cta = actions.addText("Tap to count →");
+    cta.font = Font.semiboldSystemFont(11);
+    cta.textColor = accentColor;
+  }
+}`;
+}
+
+/**
+ * Generates a dedicated, ready-to-paste iOS Scriptable 1.8+ interactive widget script
+ * for the selected layout style with local-first caching, offline tap queue, and live timer.
  */
 export function generateScriptableWidgetScript(
   appOrigin: string,
-  widgetToken: string
+  widgetToken: string,
+  style: WidgetLayoutStyle = "ring"
 ): string {
   const cleanOrigin = appOrigin.replace(/\/+$/, "");
+  const selectedOption =
+    WIDGET_LAYOUT_OPTIONS.find((item) => item.id === style) ?? WIDGET_LAYOUT_OPTIONS[0];
+  const presentCall =
+    selectedOption.recommendedSize === "Small"
+      ? "await widget.presentSmall();"
+      : "await widget.presentMedium();";
+  const layoutRenderer = buildLayoutRenderFunction(selectedOption.id);
 
-  return `// Baby Kick Counter — Interactive iOS Home & Lock Screen Widget (Scriptable 1.8+)
+  return `// Baby Kick Counter — Interactive iOS Widget (${selectedOption.name} • ${selectedOption.recommendedSize})
+// Requires Scriptable 1.8+ on iOS 17+.
 // Tap "+1 Kick" directly on your Home Screen to count without opening the app.
-// Tapping outside buttons opens the full Baby Kick Counter web app.
 
 const APP_URL = ${JSON.stringify(cleanOrigin)};
 const WIDGET_TOKEN = ${JSON.stringify(widgetToken)};
+const WIDGET_STYLE = ${JSON.stringify(selectedOption.id)};
 
 const fm = FileManager.local();
 const CACHE_PATH = fm.joinPath(
@@ -261,6 +697,8 @@ function addLiveTimer(parent, active, fontSize, color) {
   timerEl.textColor = color;
 }
 
+${layoutRenderer}
+
 async function buildWidget() {
   const widget = new ListWidget();
   widget.url = APP_URL;
@@ -289,7 +727,7 @@ async function buildWidget() {
   }
 
   const data = cache.summary;
-  const family = config.widgetFamily || "medium";
+  const family = config.widgetFamily || "${selectedOption.recommendedSize.toLowerCase()}";
   const canInteract = typeof widget.addButton === "function";
   const pendingCount = cache.pendingOps.length;
 
@@ -308,15 +746,18 @@ async function buildWidget() {
 
   const titleName = data.babyName ? \`\${data.babyName}'s Kicks\` : "Kick Counter";
   const weekLabel = data.gestational ? data.gestational.label : "Count-to-10";
+  const trimesterLabel = data.gestational ? \`Tri \${data.gestational.trimester}\` : null;
   const active = data.activeSession;
   const last = data.lastSession;
   const targetKicks = active ? active.targetKicks : data.targetKicks || 10;
+  const kickCount = active ? active.kicks.length : 0;
+  const progressPct = Math.min(100, Math.round((kickCount / Math.max(1, targetKicks)) * 100));
 
   if (family === "accessoryRectangular") {
     const top = widget.addText(\`\${titleName} • \${weekLabel}\`);
     top.font = Font.semiboldSystemFont(12);
     if (active) {
-      const sub = widget.addText(\`Counting: \${active.kicks.length}/\${targetKicks}\`);
+      const sub = widget.addText(\`Counting: \${kickCount}/\${targetKicks}\`);
       sub.font = Font.systemFont(11);
     } else {
       const sub = widget.addText(
@@ -329,137 +770,20 @@ async function buildWidget() {
     return widget;
   }
 
-  if (family === "small") {
-    widget.setPadding(12, 14, 12, 14);
-    const topRow = widget.addStack();
-    topRow.layoutHorizontally();
-    topRow.centerAlignContent();
-    addBadge(topRow, weekLabel);
-    topRow.addSpacer();
-    if (active) {
-      addLiveTimer(topRow, active, 11, accentColor);
-    }
-
-    widget.addSpacer();
-
-    const countVal = active
-      ? \`\${active.kicks.length}/\${targetKicks}\`
-      : last
-        ? \`0/\${targetKicks}\`
-        : "0/10";
-    const big = widget.addText(countVal);
-    big.font = Font.boldSystemFont(26);
-    big.textColor = textColor;
-
-    const sub = widget.addText(
-      active
-        ? pendingCount > 0
-          ? \`Queued (\${pendingCount}) • counting\`
-          : "Session active"
-        : last
-          ? \`Last: \${last.durationLabel} (\${formatRelativeTime(last.startedAt)})\`
-          : "Ready to count"
-    );
-    sub.font = Font.systemFont(10);
-    sub.textColor = mutedColor;
-
-    widget.addSpacer(6);
-
-    if (canInteract) {
-      widget.addButton(active ? "+1 Kick" : "Start +1", { id: "tap" });
-    } else {
-      const cta = widget.addText("Tap to count →");
-      cta.font = Font.semiboldSystemFont(11);
-      cta.textColor = accentColor;
-    }
-    return widget;
-  }
-
-  // Medium (and Large) interactive layout
-  widget.setPadding(14, 16, 14, 16);
-  const row = widget.addStack();
-  row.layoutHorizontally();
-  row.centerAlignContent();
-
-  const left = row.addStack();
-  left.layoutVertically();
-  addBadge(
-    left,
-    data.gestational ? \`\${weekLabel} • Tri \${data.gestational.trimester}\` : "Count-to-10"
-  );
-  left.addSpacer(6);
-
-  const heading = left.addText(titleName);
-  heading.font = Font.boldSystemFont(16);
-  heading.textColor = textColor;
-  left.addSpacer(3);
-
-  if (active) {
-    const timerRow = left.addStack();
-    timerRow.layoutHorizontally();
-    timerRow.centerAlignContent();
-    const label = timerRow.addText("Elapsed: ");
-    label.font = Font.systemFont(12);
-    label.textColor = mutedColor;
-    addLiveTimer(timerRow, active, 12, accentColor);
-    left.addSpacer(2);
-
-    const statusLine = left.addText(
-      pendingCount > 0
-        ? \`Saved locally • \${pendingCount} queued\`
-        : "Synced • tap +1 Kick on movement"
-    );
-    statusLine.font = Font.systemFont(11);
-    statusLine.textColor = mutedColor;
-  } else {
-    const todayText = left.addText(
-      \`Today: \${data.today.sessionCount} \${data.today.sessionCount === 1 ? "session" : "sessions"}\` +
-        (data.today.averageDurationLabel ? \` • Avg \${data.today.averageDurationLabel}\` : "")
-    );
-    todayText.font = Font.systemFont(12);
-    todayText.textColor = mutedColor;
-    left.addSpacer(2);
-
-    const lastText = left.addText(
-      last
-        ? \`Last: \${last.kickCount}/\${last.targetKicks} in \${last.durationLabel} (\${formatRelativeTime(last.startedAt)})\`
-        : "Tap +1 Kick to start first session"
-    );
-    lastText.font = Font.systemFont(11);
-    lastText.textColor = mutedColor;
-  }
-
-  row.addSpacer();
-
-  const right = row.addStack();
-  right.layoutVertically();
-  right.backgroundColor = badgeBg;
-  right.cornerRadius = 16;
-  right.setPadding(10, 12, 10, 12);
-  right.centerAlignContent();
-
-  const countText = right.addText(
-    active ? \`\${active.kicks.length}/\${targetKicks}\` : \`0/\${targetKicks}\`
-  );
-  countText.font = Font.boldSystemFont(20);
-  countText.textColor = accentColor;
-  right.addSpacer(4);
-
-  if (canInteract) {
-    right.addButton(active ? "+1 Kick" : "Start +1", { id: "tap" });
-    if (active) {
-      right.addSpacer(4);
-      const controls = right.addStack();
-      controls.layoutHorizontally();
-      controls.spacing = 6;
-      controls.addButton("Undo", { id: "undo" });
-      controls.addButton("Done", { id: "finish" });
-    }
-  } else {
-    const tapText = right.addText("Tap to count");
-    tapText.font = Font.mediumSystemFont(10);
-    tapText.textColor = mutedColor;
-  }
+  renderLayout(widget, {
+    titleName,
+    weekLabel,
+    trimesterLabel,
+    active,
+    last,
+    today: data.today || { sessionCount: 0, averageDurationLabel: null },
+    targetKicks,
+    kickCount,
+    progressPct,
+    canInteract,
+    pendingCount,
+    style: WIDGET_STYLE,
+  });
 
   return widget;
 }
@@ -471,7 +795,7 @@ if (args.widgetAction && args.widgetAction.id) {
   if (config.runsInWidget) {
     Script.setWidget(widget);
   } else {
-    await widget.presentMedium();
+    ${presentCall}
   }
   Script.complete();
 }

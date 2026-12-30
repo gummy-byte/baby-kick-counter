@@ -30,3 +30,4 @@
 - [x] Add SQLite `active_session` persistence and `/api/active-session` + `/api/widget/action` endpoints for two-way widget/PWA sync.
 - [x] Upgrade Scriptable 1.8+ widget script with local-first `FileManager.local()` caching, offline tap queue, live native timer, and interactive `+1 Kick` / `Undo` / `Finish` buttons.
 - [x] Sync `KickCounterView` with `/api/active-session` on mount, tap, and visibility resume, and verify >= 80% test coverage.
+- [x] Add 4 selectable iPhone Scriptable 1.8+ widget styles (`ring`, `bar`, `minimal`, `dashboard`) with live visual previews in Settings and dedicated copyable scripts.

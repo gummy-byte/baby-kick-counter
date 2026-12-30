@@ -1,18 +1,241 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, RefreshCw, Smartphone, Trash2 } from "lucide-react";
-import { generateScriptableWidgetScript } from "@/lib/widget-script";
+import { Check, Clock, Copy, RefreshCw, Smartphone, Trash2 } from "lucide-react";
+import {
+  generateScriptableWidgetScript,
+  WIDGET_LAYOUT_OPTIONS,
+  type WidgetLayoutStyle,
+} from "@/lib/widget-script";
 
 interface WidgetSetupCardProps {
   initialWidgetToken: string | null;
+  babyName?: string | null;
+  gestationalLabel?: string | null;
+  trimester?: number | null;
+  targetKicks?: number;
+}
+
+interface WidgetPreviewProps {
+  style: WidgetLayoutStyle;
+  titleName: string;
+  weekLabel: string;
+  trimesterLabel: string | null;
+  targetKicks: number;
 }
 
 /**
- * Manages the iPhone Scriptable widget bearer token and provides a one-tap copyable script.
+ * Renders a live visual preview of the chosen iPhone Scriptable widget style.
  */
-export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
+function WidgetPreview({
+  style,
+  titleName,
+  weekLabel,
+  trimesterLabel,
+  targetKicks,
+}: WidgetPreviewProps) {
+  const sampleKicks = Math.min(3, targetKicks);
+  const progressPct = Math.round((sampleKicks / Math.max(1, targetKicks)) * 100);
+  const ringRadius = 23;
+  const ringCirc = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCirc * (1 - progressPct / 100);
+
+  if (style === "ring") {
+    return (
+      <div className="mx-auto w-full max-w-[320px] rounded-[24px] border border-[var(--border)] bg-[var(--bg)] p-4 shadow-sm">
+        <div className="flex items-center gap-3.5">
+          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+            <svg viewBox="0 0 56 56" className="h-14 w-14 -rotate-90" aria-hidden="true">
+              <circle
+                cx="28"
+                cy="28"
+                r={ringRadius}
+                fill="none"
+                stroke="var(--accent-soft)"
+                strokeWidth="5.5"
+              />
+              <circle
+                cx="28"
+                cy="28"
+                r={ringRadius}
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth="5.5"
+                strokeLinecap="round"
+                strokeDasharray={ringCirc}
+                strokeDashoffset={ringOffset}
+              />
+            </svg>
+            <span className="absolute text-xs font-bold tabular-nums text-[var(--text)]">
+              {sampleKicks}/{targetKicks}
+            </span>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-bold text-[var(--text)]">
+                {titleName}
+              </span>
+              <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                {weekLabel}
+              </span>
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-xs text-[var(--muted)]">
+              <Clock size={12} aria-hidden="true" />
+              <span className="font-semibold tabular-nums text-[var(--accent)]">
+                02:14
+              </span>
+              <span>• Synced</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--text)]">
+            Undo
+          </span>
+          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--text)]">
+            Done
+          </span>
+          <span className="rounded-full bg-[var(--accent)] px-3.5 py-1 text-[11px] font-semibold text-[var(--accent-text)]">
+            +1 Kick
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (style === "bar") {
+    return (
+      <div className="mx-auto w-full max-w-[320px] rounded-[24px] border border-[var(--border)] bg-[var(--bg)] p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-sm font-bold text-[var(--text)]">
+            {titleName}
+          </span>
+          <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+            {weekLabel}
+          </span>
+        </div>
+
+        <div className="mt-2 flex items-baseline justify-between">
+          <span className="text-2xl font-bold tabular-nums text-[var(--text)]">
+            {sampleKicks} / {targetKicks}
+          </span>
+          <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
+            02:14
+          </span>
+        </div>
+
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--accent-soft)]">
+          <div
+            className="h-full rounded-full bg-[var(--accent)]"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between gap-2">
+          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--text)]">
+            Undo
+          </span>
+          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--text)]">
+            Done
+          </span>
+          <span className="rounded-full bg-[var(--accent)] px-3.5 py-1 text-[11px] font-semibold text-[var(--accent-text)]">
+            +1 Kick
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (style === "minimal") {
+    return (
+      <div className="mx-auto flex h-[156px] w-[156px] flex-col justify-between rounded-[24px] border border-[var(--border)] bg-[var(--bg)] p-3.5 shadow-sm">
+        <div className="flex items-center justify-between gap-1">
+          <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+            {weekLabel}
+          </span>
+          <span className="text-[11px] font-semibold tabular-nums text-[var(--accent)]">
+            02:14
+          </span>
+        </div>
+
+        <div className="text-center">
+          <div className="text-2xl font-bold tabular-nums text-[var(--text)]">
+            {sampleKicks} / {targetKicks}
+          </div>
+          <div className="text-[10px] text-[var(--muted)]">Counting</div>
+        </div>
+
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text)]">
+            Undo
+          </span>
+          <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-[10px] font-semibold text-[var(--accent-text)]">
+            +1
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // "dashboard" preview
+  return (
+    <div className="mx-auto w-full max-w-[320px] rounded-[24px] border border-[var(--border)] bg-[var(--bg)] p-4 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+          {trimesterLabel ? `${weekLabel} • ${trimesterLabel}` : weekLabel}
+        </span>
+        <span className="text-xs font-semibold tabular-nums text-[var(--accent)]">
+          02:14
+        </span>
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <div className="rounded-xl bg-[var(--accent-soft)]/70 px-2.5 py-2">
+          <div className="text-[10px] text-[var(--muted)]">Today</div>
+          <div className="mt-0.5 truncate text-[11px] font-semibold text-[var(--text)]">
+            2 sessions • 11m
+          </div>
+        </div>
+        <div className="rounded-xl bg-[var(--accent-soft)]/70 px-2.5 py-2">
+          <div className="text-[10px] text-[var(--muted)]">Last</div>
+          <div className="mt-0.5 truncate text-[11px] font-semibold text-[var(--text)]">
+            {targetKicks}/{targetKicks} in 9 min
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className="text-lg font-bold tabular-nums text-[var(--text)]">
+          {sampleKicks}/{targetKicks}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--text)]">
+            Undo
+          </span>
+          <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-text)]">
+            +1 Kick
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Manages the iPhone Scriptable widget bearer token, layout style picker with live preview,
+ * and one-tap copyable script generator.
+ */
+export function WidgetSetupCard({
+  initialWidgetToken,
+  babyName = null,
+  gestationalLabel = null,
+  trimester = null,
+  targetKicks = 10,
+}: WidgetSetupCardProps) {
   const [widgetToken, setWidgetToken] = useState<string | null>(initialWidgetToken);
+  const [selectedStyle, setSelectedStyle] = useState<WidgetLayoutStyle>("ring");
   const [appOrigin, setAppOrigin] = useState("https://your-domain.com");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -21,6 +244,14 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
   useEffect(() => {
     setAppOrigin(window.location.origin);
   }, []);
+
+  const selectedOption =
+    WIDGET_LAYOUT_OPTIONS.find((item) => item.id === selectedStyle) ??
+    WIDGET_LAYOUT_OPTIONS[0];
+
+  const previewTitle = babyName ? `${babyName}'s Kicks` : "Kick Counter";
+  const previewWeek = gestationalLabel ?? "33w 2d";
+  const previewTrimester = trimester ? `Tri ${trimester}` : "Tri 3";
 
   async function handleGenerateToken() {
     setBusy(true);
@@ -60,7 +291,7 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
   }
 
   const scriptText = widgetToken
-    ? generateScriptableWidgetScript(appOrigin, widgetToken)
+    ? generateScriptableWidgetScript(appOrigin, widgetToken, selectedStyle)
     : "";
 
   async function handleCopyScript() {
@@ -75,7 +306,7 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
   }
 
   return (
-    <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+    <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
       <div className="flex items-center gap-2">
         <Smartphone size={18} className="text-[var(--accent)]" aria-hidden="true" />
         <h2 className="text-base font-semibold text-[var(--text)]">
@@ -84,14 +315,74 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
       </div>
 
       <p className="text-xs leading-relaxed text-[var(--muted)]">
-        Count kicks straight from her iPhone Home Screen (without opening the
-        app) using the free{" "}
+        Choose a widget layout below, preview it, and copy the ready-to-paste{" "}
         <strong className="font-semibold text-[var(--text)]">
           Scriptable 1.8+
         </strong>{" "}
-        app on iOS 17+. Taps save locally first for offline resilience, show a
-        live elapsed timer, and sync automatically with the web app.
+        script (iOS 17+). Want more than one widget? Copy a second style into a
+        separate Scriptable script—they stay synced automatically.
       </p>
+
+      {/* Style selector */}
+      <div
+        role="radiogroup"
+        aria-label="Choose iPhone widget layout"
+        className="grid grid-cols-2 gap-2"
+      >
+        {WIDGET_LAYOUT_OPTIONS.map((option) => {
+          const active = option.id === selectedStyle;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => {
+                setSelectedStyle(option.id);
+                setCopied(false);
+              }}
+              className={`flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                active
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:bg-[var(--surface-soft)]"
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-1">
+                <span className="text-xs font-semibold">{option.name}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    active
+                      ? "bg-[var(--surface)]/80 text-[var(--accent)]"
+                      : "bg-[var(--surface-soft)] text-[var(--muted)]"
+                  }`}
+                >
+                  {option.recommendedSize}
+                </span>
+              </div>
+              <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--muted)]">
+                {option.description}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Live Visual Preview */}
+      <div className="rounded-2xl bg-[var(--surface-soft)] p-3.5">
+        <div className="mb-2.5 flex items-center justify-between text-[11px] text-[var(--muted)]">
+          <span className="font-medium text-[var(--text)]">
+            Preview — {selectedOption.name}
+          </span>
+          <span>Recommended: {selectedOption.recommendedSize} widget</span>
+        </div>
+        <WidgetPreview
+          style={selectedStyle}
+          titleName={previewTitle}
+          weekLabel={previewWeek}
+          trimesterLabel={previewTrimester}
+          targetKicks={targetKicks}
+        />
+      </div>
 
       {error ? (
         <p
@@ -119,20 +410,33 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
             onClick={handleCopyScript}
             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent)] transition-opacity hover:opacity-90"
           >
-            {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-            <span>{copied ? "Script Copied!" : "Copy Scriptable Code"}</span>
+            {copied ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <Copy size={16} aria-hidden="true" />
+            )}
+            <span>
+              {copied
+                ? `${selectedOption.name} Script Copied!`
+                : `Copy ${selectedOption.name} Script`}
+            </span>
           </button>
 
           <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-[var(--muted)]">
             <li>Install or update to Scriptable 1.8+ from the iOS App Store.</li>
             <li>Open Scriptable, tap +, paste the copied script, and tap Done.</li>
-            <li>Long-press iPhone Home Screen → + → Scriptable (Medium or Small) → select this script.</li>
-            <li>Tap <strong>+1 Kick</strong> directly on the widget to count, or tap the left side to open the full app.</li>
+            <li>
+              Long-press iPhone Home Screen → + → Scriptable (
+              <strong>{selectedOption.recommendedSize}</strong>) → select this script.
+            </li>
+            <li>
+              Tap <strong>+1 Kick</strong> directly on the widget to count, or tap outside buttons to open the full app.
+            </li>
           </ol>
 
           <details className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3">
             <summary className="cursor-pointer text-xs font-medium text-[var(--text)]">
-              View or manually copy script
+              View or manually copy script ({selectedOption.name})
             </summary>
             <textarea
               readOnly
