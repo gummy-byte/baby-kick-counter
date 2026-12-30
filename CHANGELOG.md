@@ -20,4 +20,5 @@ All notable changes to this project will be documented in this file.
 - Changed default host bind port in `docker-compose.yml` and `docs/DEPLOYMENT.md` from `3000` to `3001`.
 
 ### Fixed
+- Switched `Dockerfile` `deps` and `builder` stages to `node:22-bookworm` so `better-sqlite3` compiles cleanly with preinstalled build tools (`python3`, `make`, `g++`) while keeping `runner` slim.
 - Improved mobile scrolling across pages and modal dialogs (`overflow-x: clip`, `scroll-padding-bottom`, `.safe-pb-nav` safe-area clearance, scrollable `<dialog>` sheets, and removed nested scroll trapping on the History chart SVG).
