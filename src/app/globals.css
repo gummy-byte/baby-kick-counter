@@ -1,0 +1,187 @@
+@import "tailwindcss";
+
+:root {
+  --bg-light: #fcfaf7;
+  --bg-dark: #161312;
+  --surface-light: #ffffff;
+  --surface-dark: #211c1a;
+  --surface-soft-light: #f4eee6;
+  --surface-soft-dark: #2b2421;
+  --border-light: #e8dfd5;
+  --border-dark: #38302b;
+  --text-light: #2b2623;
+  --text-dark: #f3ede7;
+  --muted-light: #726861;
+  --muted-dark: #b3a79e;
+  --accent-light: #c96a52;
+  --accent-dark: #e69a86;
+  --accent-soft-light: #faece7;
+  --accent-soft-dark: #3a2722;
+  --accent-text-light: #ffffff;
+  --accent-text-dark: #241410;
+  --sage-light: #4a7c5f;
+  --sage-dark: #85ba98;
+  --sage-soft-light: #ebf4ee;
+  --sage-soft-dark: #1f3327;
+  --amber-light: #a66a22;
+  --amber-dark: #e2b471;
+  --amber-soft-light: #fdf4e7;
+  --amber-soft-dark: #362a1a;
+
+  --bg: var(--bg-light);
+  --surface: var(--surface-light);
+  --surface-soft: var(--surface-soft-light);
+  --border: var(--border-light);
+  --text: var(--text-light);
+  --muted: var(--muted-light);
+  --accent: var(--accent-light);
+  --accent-soft: var(--accent-soft-light);
+  --accent-text: var(--accent-text-light);
+  --sage: var(--sage-light);
+  --sage-soft: var(--sage-soft-light);
+  --amber: var(--amber-light);
+  --amber-soft: var(--amber-soft-light);
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--bg-dark);
+    --surface: var(--surface-dark);
+    --surface-soft: var(--surface-soft-dark);
+    --border: var(--border-dark);
+    --text: var(--text-dark);
+    --muted: var(--muted-dark);
+    --accent: var(--accent-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --accent-text: var(--accent-text-dark);
+    --sage: var(--sage-dark);
+    --sage-soft: var(--sage-soft-dark);
+    --amber: var(--amber-dark);
+    --amber-soft: var(--amber-soft-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-soft: light-dark(var(--surface-soft-light), var(--surface-soft-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --text: light-dark(var(--text-light), var(--text-dark));
+    --muted: light-dark(var(--muted-light), var(--muted-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+    --sage: light-dark(var(--sage-light), var(--sage-dark));
+    --sage-soft: light-dark(var(--sage-soft-light), var(--sage-soft-dark));
+    --amber: light-dark(var(--amber-light), var(--amber-dark));
+    --amber-soft: light-dark(var(--amber-soft-light), var(--amber-soft-dark));
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+html {
+  accent-color: var(--accent);
+  background-color: var(--bg);
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+  scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  min-height: 100dvh;
+  margin: 0;
+  overflow-x: clip;
+}
+
+/* Safe area helpers for iOS Safari standalone PWA */
+.safe-pt {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-pb-nav {
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+}
+
+/* Prevent iOS auto-zoom on inputs and ensure generous touch targets */
+input,
+textarea,
+select {
+  font-size: max(1rem, 1em);
+}
+
+button {
+  touch-action: manipulation;
+}
+
+/* Native <dialog> modal scroll containment & calm backdrop */
+dialog:modal {
+  overscroll-behavior: contain;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(22, 19, 18, 0.52);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes kick-ripple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.animate-kick-ripple {
+  animation: kick-ripple 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media print {
+  :root {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-soft: #f7f7f7 !important;
+    --border: #d4d4d4 !important;
+    --text: #111111 !important;
+    --muted: #525252 !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+  }
+}

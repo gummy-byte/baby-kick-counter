@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [Unreleased]
+
+### Added
+- Initialized project workspace and design specification (`docs/PROJECT_CONTEXT.md`, `PENDING_TASKS.md`, `docs/KNOWN_ISSUES.md`, `RECOMMENDATIONS.md`, `README.md`, `.gitignore`) from the architecture interview.
+- Initialized Next.js 16 (App Router, TypeScript, Tailwind CSS v4), Vitest coverage setup (`vitest.config.mts`), `.env.example`, and environment configuration validation (`src/lib/env.ts`).
+- Configured SQLite (`better-sqlite3` + Drizzle ORM) schema and lazy auto-migrating database connector (`src/db/schema.ts`, `src/db/index.ts`, `src/lib/sessions-repo.ts`).
+- Implemented HMAC-SHA256 signed `HttpOnly` cookie authentication (`src/lib/auth.ts`, `src/lib/server-auth.ts`, `src/proxy.ts`) and REST API routes for auth, sessions, settings, health, and CSV export (`src/app/api/**`).
+- Implemented core pure modules for timestamp-based Count-to-10 session timing (`src/lib/session-timer.ts`), location-agnostic gestational age math (`src/lib/gestational.ts`), and trend/CSV analytics (`src/lib/trends.ts`).
+- Added iOS Safari PWA manifest, generated PNG icons (`public/apple-touch-icon.png`, `public/icons/icon-192.png`, `public/icons/icon-512.png`), safe-area layout styling, and FOUC-free light/dark theme support (`src/app/layout.tsx`, `src/app/globals.css`, `src/components/ThemeSync.tsx`).
+- Built UI routes and components: private household login (`src/app/login/page.tsx`), primary Count-to-10 tap counter with 2-hour check-in and wrap-up dialog (`src/app/page.tsx`, `src/components/KickCounterView.tsx`, `src/components/SessionWrapUpDialog.tsx`), History & Trends (`src/app/history/page.tsx`, `src/components/HistoryView.tsx`), OB-GYN printable/PDF & CSV report (`src/app/report/page.tsx`, `src/components/DoctorReportView.tsx`), and Settings/EDD tracker (`src/app/settings/page.tsx`, `src/components/SettingsView.tsx`).
+- Added unit and API integration test suite (`tests/**`) reaching 92.33% statement coverage across core logic, database, and API routes.
+- Added production `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and VPS reverse-proxy guide (`docs/DEPLOYMENT.md`).
+- Added GitHub Actions CI/CD workflow (`.github/workflows/deploy.yml`) to run typecheck, tests, build, and automatic SSH + Docker Compose deployment on pushes to `main`.
+
+### Fixed
+- Improved mobile scrolling across pages and modal dialogs (`overflow-x: clip`, `scroll-padding-bottom`, `.safe-pb-nav` safe-area clearance, scrollable `<dialog>` sheets, and removed nested scroll trapping on the History chart SVG).

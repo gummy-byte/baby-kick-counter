@@ -1,0 +1,24 @@
+# Agent & IDE
+.agents/
+.DS_Store
+
+# Dependencies & Build
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# SQLite Data
+data/*.db
+data/*.db-shm
+data/*.db-wal
+*.sqlite
+*.sqlite3
