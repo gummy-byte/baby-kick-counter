@@ -25,3 +25,8 @@
 - [x] Create production `Dockerfile` (multi-stage standalone Next.js build) and `docker-compose.yml` with persistent SQLite volume and reverse-proxy instructions (Caddy / Nginx / Traefik).
 - [x] Add GitHub Actions workflow (`.github/workflows/deploy.yml`) for automated CI verification and VPS deployment on `main`.
 - [ ] Verify production Docker image build on a host with free Docker disk space (local standalone production server smoke test passed; local Docker VM hit `ENOSPC` during `npm ci`) and run live mobile/iOS Safari PWA test over HTTPS.
+
+## Phase 6: Interactive iPhone Home Screen Widget
+- [x] Add SQLite `active_session` persistence and `/api/active-session` + `/api/widget/action` endpoints for two-way widget/PWA sync.
+- [x] Upgrade Scriptable 1.8+ widget script with local-first `FileManager.local()` caching, offline tap queue, live native timer, and interactive `+1 Kick` / `Undo` / `Finish` buttons.
+- [x] Sync `KickCounterView` with `/api/active-session` on mount, tap, and visibility resume, and verify >= 80% test coverage.

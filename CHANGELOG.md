@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - Added production `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and VPS reverse-proxy guide (`docs/DEPLOYMENT.md`).
 - Added GitHub Actions CI/CD workflow (`.github/workflows/deploy.yml`) to run typecheck, tests, build, and automatic SSH + Docker Compose deployment on pushes to `main`.
 - Added iPhone Scriptable widget support: bearer-token-secured `GET /api/widget/summary`, `POST/DELETE /api/widget/token`, auto-upgrading `widget_token` SQLite column, and one-tap copyable Scriptable widget generator in Settings (`src/components/WidgetSetupCard.tsx`).
+- Added interactive local-first iPhone Home Screen widget counting (Scriptable 1.8+ / iOS 17+): SQLite `active_session` table, two-way `GET/PUT /api/active-session` PWA sync, bearer-token-secured `POST /api/widget/action` supporting offline batch operation queues with idempotency and auto-completion at target kicks, live native `applyTimerStyle()` widget timer, and `+1 Kick` / `Undo` / `Done` interactive widget buttons.
 
 ### Changed
 - Updated `.github/workflows/deploy.yml` to support `host:port` parsing in `VPS_HOST`, run `ssh-keyscan` + `StrictHostKeyChecking=no`, add a Docker CI build job, and wait for the `baby-kick-counter` container healthcheck after deploy.

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAuthenticatedSession } from "@/lib/server-auth";
-import { getSettings, listSessions } from "@/lib/sessions-repo";
+import { getActiveSession, getSettings, listSessions } from "@/lib/sessions-repo";
 import { ThemeSync, type ThemePreference } from "@/components/ThemeSync";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
@@ -17,6 +17,7 @@ export default async function HomePage() {
   const settings = getSettings();
   const recent = listSessions(1);
   const latestSession = recent[0] ?? null;
+  const initialActiveSession = getActiveSession();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -31,6 +32,7 @@ export default async function HomePage() {
           targetKicks={settings.targetKicks}
           hapticsEnabled={settings.hapticsEnabled}
           latestSession={latestSession}
+          initialActiveSession={initialActiveSession}
         />
       </main>
       <BottomNav />

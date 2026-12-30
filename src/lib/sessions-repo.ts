@@ -1,9 +1,21 @@
 import { desc, eq, asc } from "drizzle-orm";
 import { getDb, type AppDatabase } from "@/db";
-import { kickEvents, kickSessions, settings, type KickSessionRow, type SettingsRow } from "@/db/schema";
+import {
+  activeSession,
+  kickEvents,
+  kickSessions,
+  settings,
+  type KickSessionRow,
+  type SettingsRow,
+} from "@/db/schema";
 import {
   classifyTimeOfDay,
+  computeElapsedMs,
   formatDurationHuman,
+  recordKick,
+  undoLastKick,
+  type ActiveKick,
+  type ActiveSessionState,
   type TimeOfDayBucket,
 } from "./session-timer";
 import type { SessionRecord } from "./trends";
@@ -200,6 +212,15 @@ export function createSession(
         })
         .run();
     }
+    // Clear active session if this newly persisted session matches it.
+    const currentActive = tx
+      .select()
+      .from(activeSession)
+      .where(eq(activeSession.id, 1))
+      .get();
+    if (currentActive && currentActive.sessionId === sessionId) {
+      tx.delete(activeSession).where(eq(activeSession.id, 1)).run();
+    }
   });
 
   const saved = db.select().from(kickSessions).where(eq(kickSessions.id, sessionId)).get();
@@ -314,6 +335,7 @@ export interface WidgetSummaryResponse {
   dueDate: string | null;
   targetKicks: number;
   gestational: GestationalAgeInfo | null;
+  activeSession: ActiveSessionState | null;
   today: {
     date: string;
     sessionCount: number;
@@ -332,6 +354,247 @@ export interface WidgetSummaryResponse {
     timeOfDay: TimeOfDayBucket;
   } | null;
   updatedAt: string;
+}
+
+export type WidgetActionOpType = "tap" | "undo" | "finish" | "discard";
+
+export interface WidgetActionOp {
+  type: WidgetActionOpType;
+  ts?: number;
+}
+
+export interface WidgetActionResult {
+  completedSessions: SessionRecord[];
+  summary: WidgetSummaryResponse;
+}
+
+function parseActiveKicks(raw: string): ActiveKick[] {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is ActiveKick =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof item.id === "string" &&
+        typeof item.sequenceNumber === "number" &&
+        typeof item.recordedAtMs === "number" &&
+        typeof item.elapsedMs === "number"
+    );
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeActiveSessionInput(
+  input: ActiveSessionState
+): ActiveSessionState | null {
+  if (
+    typeof input.id !== "string" ||
+    input.id.trim().length === 0 ||
+    !Number.isFinite(input.startedAtMs) ||
+    !Number.isFinite(input.totalPausedMs) ||
+    !Number.isFinite(input.targetKicks) ||
+    !Array.isArray(input.kicks)
+  ) {
+    return null;
+  }
+
+  const sanitizedKicks: ActiveKick[] = input.kicks
+    .filter(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof item.id === "string" &&
+        Number.isFinite(item.recordedAtMs)
+    )
+    .slice(0, 50)
+    .map((item, idx) => ({
+      id: item.id.trim().slice(0, 100) || globalThis.crypto.randomUUID(),
+      sequenceNumber: idx + 1,
+      recordedAtMs: Math.round(item.recordedAtMs),
+      elapsedMs: Number.isFinite(item.elapsedMs) ? Math.max(0, Math.round(item.elapsedMs)) : 0,
+    }));
+
+  if (sanitizedKicks.length === 0) {
+    return null;
+  }
+
+  return {
+    id: input.id.trim().slice(0, 100),
+    startedAtMs: Math.round(input.startedAtMs),
+    pausedAtMs:
+      typeof input.pausedAtMs === "number" && Number.isFinite(input.pausedAtMs)
+        ? Math.round(input.pausedAtMs)
+        : null,
+    totalPausedMs: Math.max(0, Math.round(input.totalPausedMs)),
+    targetKicks: Math.max(1, Math.min(50, Math.round(input.targetKicks))),
+    kicks: sanitizedKicks,
+  };
+}
+
+/**
+ * Loads the current server-synced active Count-to-10 session, if one is in progress.
+ */
+export function getActiveSession(db: AppDatabase = getDb()): ActiveSessionState | null {
+  const row = db.select().from(activeSession).where(eq(activeSession.id, 1)).get();
+  if (!row) {
+    return null;
+  }
+
+  const kicks = parseActiveKicks(row.kicksJson);
+  if (kicks.length === 0) {
+    return null;
+  }
+
+  return {
+    id: row.sessionId,
+    startedAtMs: row.startedAtMs,
+    pausedAtMs: row.pausedAtMs ?? null,
+    totalPausedMs: row.totalPausedMs,
+    targetKicks: row.targetKicks,
+    kicks,
+  };
+}
+
+/**
+ * Persists or clears the singleton active Count-to-10 session for widget/PWA sync.
+ */
+export function saveServerActiveSession(
+  state: ActiveSessionState | null,
+  db: AppDatabase = getDb()
+): ActiveSessionState | null {
+  if (!state) {
+    db.delete(activeSession).where(eq(activeSession.id, 1)).run();
+    return null;
+  }
+
+  const clean = sanitizeActiveSessionInput(state);
+  if (!clean) {
+    db.delete(activeSession).where(eq(activeSession.id, 1)).run();
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const existing = db.select().from(activeSession).where(eq(activeSession.id, 1)).get();
+
+  if (existing) {
+    db.update(activeSession)
+      .set({
+        sessionId: clean.id,
+        startedAtMs: clean.startedAtMs,
+        pausedAtMs: clean.pausedAtMs,
+        totalPausedMs: clean.totalPausedMs,
+        targetKicks: clean.targetKicks,
+        kicksJson: JSON.stringify(clean.kicks),
+        updatedAt: nowIso,
+      })
+      .where(eq(activeSession.id, 1))
+      .run();
+  } else {
+    db.insert(activeSession)
+      .values({
+        id: 1,
+        sessionId: clean.id,
+        startedAtMs: clean.startedAtMs,
+        pausedAtMs: clean.pausedAtMs,
+        totalPausedMs: clean.totalPausedMs,
+        targetKicks: clean.targetKicks,
+        kicksJson: JSON.stringify(clean.kicks),
+        updatedAt: nowIso,
+      })
+      .run();
+  }
+
+  return clean;
+}
+
+/**
+ * Applies one or more queued interactive widget operations (tap, undo, finish, discard)
+ * and automatically archives the session when the kick target is reached.
+ */
+export function applyWidgetOperations(
+  ops: WidgetActionOp[],
+  options: { referenceDate?: string; tzOffsetMinutes?: number } = {},
+  db: AppDatabase = getDb()
+): WidgetActionResult {
+  const currentSettings = getSettings(db);
+  let current = getActiveSession(db);
+  const completedSessions: SessionRecord[] = [];
+
+  for (const op of ops) {
+    const opTime =
+      typeof op.ts === "number" && Number.isFinite(op.ts) ? Math.round(op.ts) : Date.now();
+
+    if (op.type === "tap") {
+      // Avoid duplicate kicks if an identical timestamp was already recorded during a retry.
+      const isDuplicate =
+        current !== null &&
+        current.kicks.some((existing) => existing.recordedAtMs === opTime);
+      if (isDuplicate) {
+        continue;
+      }
+
+      const effectiveTime =
+        current !== null && opTime < current.startedAtMs ? Date.now() : opTime;
+      const updated = recordKick(current, effectiveTime, currentSettings.targetKicks);
+
+      if (updated.kicks.length >= updated.targetKicks) {
+        const durationMs = computeElapsedMs(updated, effectiveTime);
+        const saved = createSession(
+          {
+            id: updated.id,
+            startedAtMs: updated.startedAtMs,
+            endedAtMs: effectiveTime,
+            durationMs,
+            totalPausedMs: updated.totalPausedMs,
+            targetKicks: updated.targetKicks,
+            kicks: updated.kicks,
+            tags: ["Widget"],
+          },
+          db
+        );
+        completedSessions.push(saved);
+        current = null;
+        saveServerActiveSession(null, db);
+      } else {
+        current = saveServerActiveSession(updated, db);
+      }
+    } else if (op.type === "undo") {
+      const updated = undoLastKick(current);
+      current = saveServerActiveSession(updated, db);
+    } else if (op.type === "finish") {
+      if (current && current.kicks.length > 0) {
+        const endTime = Math.max(opTime, current.startedAtMs);
+        const durationMs = computeElapsedMs(current, endTime);
+        const saved = createSession(
+          {
+            id: current.id,
+            startedAtMs: current.startedAtMs,
+            endedAtMs: endTime,
+            durationMs,
+            totalPausedMs: current.totalPausedMs,
+            targetKicks: current.targetKicks,
+            kicks: current.kicks,
+            tags: ["Widget"],
+          },
+          db
+        );
+        completedSessions.push(saved);
+        current = null;
+        saveServerActiveSession(null, db);
+      }
+    } else if (op.type === "discard") {
+      current = saveServerActiveSession(null, db);
+    }
+  }
+
+  return {
+    completedSessions,
+    summary: getWidgetSummary(options, db),
+  };
 }
 
 function toOffsetPlainDate(isoTimestamp: string, tzOffsetMinutes: number): string {
@@ -373,12 +636,14 @@ export function getWidgetSummary(
       : null;
 
   const latest = allSessions[0] ?? null;
+  const currentActive = getActiveSession(db);
 
   return {
     babyName: currentSettings.babyName,
     dueDate: currentSettings.dueDate,
     targetKicks: currentSettings.targetKicks,
     gestational: calculateGestationalAge(currentSettings.dueDate, referenceDate),
+    activeSession: currentActive,
     today: {
       date: referenceDate,
       sessionCount: todaySessions.length,

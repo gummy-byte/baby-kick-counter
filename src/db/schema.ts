@@ -37,6 +37,18 @@ export const kickEvents = sqliteTable("kick_events", {
   elapsedMs: integer("elapsed_ms").notNull(),
 });
 
+export const activeSession = sqliteTable("active_session", {
+  id: integer("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  startedAtMs: integer("started_at_ms").notNull(),
+  pausedAtMs: integer("paused_at_ms"),
+  totalPausedMs: integer("total_paused_ms").notNull().default(0),
+  targetKicks: integer("target_kicks").notNull().default(10),
+  kicksJson: text("kicks_json").notNull().default("[]"),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export type SettingsRow = typeof settings.$inferSelect;
 export type KickSessionRow = typeof kickSessions.$inferSelect;
 export type KickEventRow = typeof kickEvents.$inferSelect;
+export type ActiveSessionRow = typeof activeSession.$inferSelect;

@@ -53,6 +53,17 @@ const SCHEMA_SQL = `
     elapsed_ms INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS active_session (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    started_at_ms INTEGER NOT NULL,
+    paused_at_ms INTEGER,
+    total_paused_ms INTEGER NOT NULL DEFAULT 0,
+    target_kicks INTEGER NOT NULL DEFAULT 10,
+    kicks_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_kick_sessions_started_at ON kick_sessions(started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_kick_events_session_id ON kick_events(session_id, sequence_number);
 `;

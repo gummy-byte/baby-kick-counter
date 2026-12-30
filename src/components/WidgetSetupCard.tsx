@@ -84,10 +84,13 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
       </div>
 
       <p className="text-xs leading-relaxed text-[var(--muted)]">
-        Display live gestational weeks and your latest Count-to-10 summary on
-        her iPhone Home Screen or Lock Screen using the free{" "}
-        <strong className="font-semibold text-[var(--text)]">Scriptable</strong>{" "}
-        app. Tapping the widget opens the counter.
+        Count kicks straight from her iPhone Home Screen (without opening the
+        app) using the free{" "}
+        <strong className="font-semibold text-[var(--text)]">
+          Scriptable 1.8+
+        </strong>{" "}
+        app on iOS 17+. Taps save locally first for offline resilience, show a
+        live elapsed timer, and sync automatically with the web app.
       </p>
 
       {error ? (
@@ -121,9 +124,10 @@ export function WidgetSetupCard({ initialWidgetToken }: WidgetSetupCardProps) {
           </button>
 
           <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-[var(--muted)]">
-            <li>Install the free Scriptable app from the iOS App Store.</li>
+            <li>Install or update to Scriptable 1.8+ from the iOS App Store.</li>
             <li>Open Scriptable, tap +, paste the copied script, and tap Done.</li>
-            <li>Long-press iPhone Home Screen → + → Scriptable → select this script.</li>
+            <li>Long-press iPhone Home Screen → + → Scriptable (Medium or Small) → select this script.</li>
+            <li>Tap <strong>+1 Kick</strong> directly on the widget to count, or tap the left side to open the full app.</li>
           </ol>
 
           <details className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3">

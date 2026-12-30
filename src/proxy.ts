@@ -10,6 +10,7 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/logout",
   "/api/auth/status",
   "/api/widget/summary",
+  "/api/widget/action",
 ]);
 
 function isPublicAsset(pathname: string): boolean {

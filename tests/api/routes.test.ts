@@ -31,6 +31,11 @@ import {
   DELETE as widgetTokenDelete,
 } from "@/app/api/widget/token/route";
 import { GET as widgetSummaryGet } from "@/app/api/widget/summary/route";
+import { POST as widgetActionPost } from "@/app/api/widget/action/route";
+import {
+  GET as activeSessionGet,
+  PUT as activeSessionPut,
+} from "@/app/api/active-session/route";
 import { isRequestHttps } from "@/lib/server-auth";
 
 async function authenticateTestCookie() {
@@ -358,5 +363,178 @@ describe("API routes integration", () => {
       })
     );
     expect(afterDisable.status).toBe(401);
+  });
+
+  it("supports interactive widget actions, offline batch ops, auto-completion, and PWA active-session sync", async () => {
+    // Active session API requires cookie auth.
+    expect((await activeSessionGet()).status).toBe(401);
+    expect(
+      (
+        await activeSessionPut(
+          new NextRequest("http://localhost/api/active-session", {
+            method: "PUT",
+            body: JSON.stringify({ activeSession: null }),
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    await authenticateTestCookie();
+
+    // Set target kicks to 5 to verify auto-completion cleanly.
+    await settingsPut(
+      new NextRequest("http://localhost/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ targetKicks: 5 }),
+      })
+    );
+
+    const { widgetToken } = (await (await widgetTokenPost()).json()) as {
+      widgetToken: string;
+    };
+
+    // Invalid token and invalid payloads on /api/widget/action are rejected.
+    const unauthAction = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        body: JSON.stringify({ action: "tap" }),
+      })
+    );
+    expect(unauthAction.status).toBe(401);
+
+    const badAction = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({ action: "unknown" }),
+      })
+    );
+    expect(badAction.status).toBe(400);
+
+    // Single tap starts an active session and syncs to /api/active-session.
+    const t0 = Date.UTC(2026, 11, 30, 8, 0, 0);
+    const tap1Res = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({
+          action: "tap",
+          ts: t0,
+          date: "2026-12-30",
+          tzOffsetMinutes: -480,
+        }),
+      })
+    );
+    expect(tap1Res.status).toBe(200);
+    const tap1Body = await tap1Res.json();
+    expect(tap1Body.completedSessions).toHaveLength(0);
+    expect(tap1Body.summary.activeSession.kicks).toHaveLength(1);
+
+    // PWA sees the same active session immediately.
+    const pwaSync1 = await (await activeSessionGet()).json();
+    expect(pwaSync1.activeSession.kicks).toHaveLength(1);
+
+    // Offline queued batch ops (including duplicate timestamp idempotency and undo) work cleanly.
+    const batchRes = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({
+          ops: [
+            { type: "tap", ts: t0 }, // duplicate ignored
+            { type: "tap", ts: t0 + 30_000 },
+            { type: "tap", ts: t0 + 60_000 },
+            { type: "undo" },
+            { type: "tap", ts: t0 + 90_000 },
+          ],
+          date: "2026-12-30",
+          tzOffsetMinutes: -480,
+        }),
+      })
+    );
+    expect(batchRes.status).toBe(200);
+    const batchBody = await batchRes.json();
+    expect(batchBody.summary.activeSession.kicks).toHaveLength(3);
+
+    // Reaching targetKicks (5) auto-completes and archives the session.
+    const completeRes = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({
+          ops: [
+            { type: "tap", ts: t0 + 120_000 },
+            { type: "tap", ts: t0 + 180_000 },
+          ],
+          date: "2026-12-30",
+          tzOffsetMinutes: -480,
+        }),
+      })
+    );
+    expect(completeRes.status).toBe(200);
+    const completeBody = await completeRes.json();
+    expect(completeBody.completedSessions).toHaveLength(1);
+    expect(completeBody.completedSessions[0].kickCount).toBe(5);
+    expect(completeBody.completedSessions[0].completedTarget).toBe(true);
+    expect(completeBody.summary.activeSession).toBeNull();
+    expect(completeBody.summary.lastSession.kickCount).toBe(5);
+
+    // Finish early and discard actions work as expected.
+    await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({ action: "tap", ts: t0 + 300_000 }),
+      })
+    );
+    const finishRes = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({ action: "finish", ts: t0 + 360_000 }),
+      })
+    );
+    const finishBody = await finishRes.json();
+    expect(finishBody.completedSessions).toHaveLength(1);
+    expect(finishBody.completedSessions[0].completedTarget).toBe(false);
+    expect(finishBody.summary.activeSession).toBeNull();
+
+    // PWA PUT /api/active-session persists and clears cleanly.
+    const putRes = await activeSessionPut(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "PUT",
+        body: JSON.stringify({
+          activeSession: {
+            id: "pwa-active-1",
+            startedAtMs: t0 + 500_000,
+            pausedAtMs: null,
+            totalPausedMs: 0,
+            targetKicks: 5,
+            kicks: [
+              {
+                id: "k-1",
+                sequenceNumber: 1,
+                recordedAtMs: t0 + 500_000,
+                elapsedMs: 0,
+              },
+            ],
+          },
+        }),
+      })
+    );
+    expect(putRes.status).toBe(200);
+    expect((await (await activeSessionGet()).json()).activeSession.id).toBe(
+      "pwa-active-1"
+    );
+
+    // Discard via widget clears the PWA-started active session.
+    const discardRes = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({ action: "discard" }),
+      })
+    );
+    expect((await discardRes.json()).summary.activeSession).toBeNull();
   });
 });
