@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Added unit and API integration test suite (`tests/**`) reaching 92.33% statement coverage across core logic, database, and API routes.
 - Added production `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and VPS reverse-proxy guide (`docs/DEPLOYMENT.md`).
 - Added GitHub Actions CI/CD workflow (`.github/workflows/deploy.yml`) to run typecheck, tests, build, and automatic SSH + Docker Compose deployment on pushes to `main`.
+- Added iPhone Scriptable widget support: bearer-token-secured `GET /api/widget/summary`, `POST/DELETE /api/widget/token`, auto-upgrading `widget_token` SQLite column, and one-tap copyable Scriptable widget generator in Settings (`src/components/WidgetSetupCard.tsx`).
 
 ### Changed
 - Changed default host bind port in `docker-compose.yml` and `docs/DEPLOYMENT.md` from `3000` to `3001`.

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarHeart, Check, LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { calculateGestationalAge } from "@/lib/gestational";
 import { applyThemePreference, type ThemePreference } from "./ThemeSync";
+import { WidgetSetupCard } from "./WidgetSetupCard";
 
 interface SettingsViewProps {
   initialDueDate: string | null;
@@ -12,6 +13,7 @@ interface SettingsViewProps {
   initialTheme: ThemePreference;
   initialHaptics: boolean;
   initialTargetKicks: number;
+  initialWidgetToken: string | null;
 }
 
 /**
@@ -23,6 +25,7 @@ export function SettingsView({
   initialTheme,
   initialHaptics,
   initialTargetKicks,
+  initialWidgetToken,
 }: SettingsViewProps) {
   const router = useRouter();
   const [dueDate, setDueDate] = useState(initialDueDate ?? "");
@@ -282,6 +285,8 @@ export function SettingsView({
           <span>{saving ? "Saving..." : "Save Settings"}</span>
         </button>
       </form>
+
+      <WidgetSetupCard initialWidgetToken={initialWidgetToken} />
 
       {/* Sign out card */}
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">

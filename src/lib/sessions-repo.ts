@@ -1,9 +1,18 @@
 import { desc, eq, asc } from "drizzle-orm";
 import { getDb, type AppDatabase } from "@/db";
 import { kickEvents, kickSessions, settings, type KickSessionRow, type SettingsRow } from "@/db/schema";
-import { classifyTimeOfDay, type TimeOfDayBucket } from "./session-timer";
+import {
+  classifyTimeOfDay,
+  formatDurationHuman,
+  type TimeOfDayBucket,
+} from "./session-timer";
 import type { SessionRecord } from "./trends";
-import { parsePlainDateUtcMs } from "./gestational";
+import {
+  calculateGestationalAge,
+  getLocalPlainDateString,
+  parsePlainDateUtcMs,
+  type GestationalAgeInfo,
+} from "./gestational";
 
 export interface KickEventInput {
   id?: string;
@@ -256,11 +265,141 @@ export function getSettings(db: AppDatabase = getDb()): SettingsRow {
       themePreference: "system",
       hapticsEnabled: true,
       targetKicks: 10,
+      widgetToken: null,
       updatedAt: now,
     })
     .run();
 
   return db.select().from(settings).where(eq(settings.id, 1)).get()!;
+}
+
+/**
+ * Generates and saves a new random bearer token for external iOS widgets.
+ */
+export function rotateWidgetToken(db: AppDatabase = getDb()): SettingsRow {
+  getSettings(db);
+  const bytes = new Uint8Array(24);
+  globalThis.crypto.getRandomValues(bytes);
+  const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+  db.update(settings)
+    .set({
+      widgetToken: token,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(settings.id, 1))
+    .run();
+
+  return getSettings(db);
+}
+
+/**
+ * Disables external widget access by clearing the stored widget token.
+ */
+export function clearWidgetToken(db: AppDatabase = getDb()): SettingsRow {
+  getSettings(db);
+  db.update(settings)
+    .set({
+      widgetToken: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(settings.id, 1))
+    .run();
+
+  return getSettings(db);
+}
+
+export interface WidgetSummaryResponse {
+  babyName: string | null;
+  dueDate: string | null;
+  targetKicks: number;
+  gestational: GestationalAgeInfo | null;
+  today: {
+    date: string;
+    sessionCount: number;
+    completedCount: number;
+    averageDurationMs: number | null;
+    averageDurationLabel: string | null;
+  };
+  lastSession: {
+    id: string;
+    startedAt: string;
+    kickCount: number;
+    targetKicks: number;
+    completedTarget: boolean;
+    durationMs: number;
+    durationLabel: string;
+    timeOfDay: TimeOfDayBucket;
+  } | null;
+  updatedAt: string;
+}
+
+function toOffsetPlainDate(isoTimestamp: string, tzOffsetMinutes: number): string {
+  const utcMs = new Date(isoTimestamp).getTime();
+  const localShifted = new Date(utcMs - tzOffsetMinutes * 60_000);
+  const year = localShifted.getUTCFullYear();
+  const month = String(localShifted.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(localShifted.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Builds a compact summary payload for iOS Scriptable / Shortcuts widgets.
+ */
+export function getWidgetSummary(
+  options: { referenceDate?: string; tzOffsetMinutes?: number } = {},
+  db: AppDatabase = getDb()
+): WidgetSummaryResponse {
+  const currentSettings = getSettings(db);
+  const tzOffsetMinutes = Number.isFinite(options.tzOffsetMinutes)
+    ? (options.tzOffsetMinutes as number)
+    : 0;
+  const referenceDate =
+    options.referenceDate && parsePlainDateUtcMs(options.referenceDate) !== null
+      ? options.referenceDate
+      : getLocalPlainDateString();
+
+  const allSessions = listSessions(undefined, db);
+  const todaySessions = allSessions.filter(
+    (item) => toOffsetPlainDate(item.startedAt, tzOffsetMinutes) === referenceDate
+  );
+  const completedToday = todaySessions.filter((item) => item.completedTarget);
+  const avgMs =
+    completedToday.length > 0
+      ? Math.round(
+          completedToday.reduce((sum, item) => sum + item.durationMs, 0) /
+            completedToday.length
+        )
+      : null;
+
+  const latest = allSessions[0] ?? null;
+
+  return {
+    babyName: currentSettings.babyName,
+    dueDate: currentSettings.dueDate,
+    targetKicks: currentSettings.targetKicks,
+    gestational: calculateGestationalAge(currentSettings.dueDate, referenceDate),
+    today: {
+      date: referenceDate,
+      sessionCount: todaySessions.length,
+      completedCount: completedToday.length,
+      averageDurationMs: avgMs,
+      averageDurationLabel: avgMs !== null ? formatDurationHuman(avgMs) : null,
+    },
+    lastSession: latest
+      ? {
+          id: latest.id,
+          startedAt: latest.startedAt,
+          kickCount: latest.kickCount,
+          targetKicks: latest.targetKicks,
+          completedTarget: latest.completedTarget,
+          durationMs: latest.durationMs,
+          durationLabel: formatDurationHuman(latest.durationMs),
+          timeOfDay: latest.timeOfDay,
+        }
+      : null,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 /**

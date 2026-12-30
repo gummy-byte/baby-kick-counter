@@ -7,6 +7,7 @@ export const settings = sqliteTable("settings", {
   themePreference: text("theme_preference").notNull().default("system"),
   hapticsEnabled: integer("haptics_enabled", { mode: "boolean" }).notNull().default(true),
   targetKicks: integer("target_kicks").notNull().default(10),
+  widgetToken: text("widget_token"),
   updatedAt: text("updated_at").notNull(),
 });
 

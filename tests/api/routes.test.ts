@@ -26,6 +26,11 @@ import {
 } from "@/app/api/sessions/[id]/route";
 import { GET as settingsGet, PUT as settingsPut } from "@/app/api/settings/route";
 import { GET as exportCsvGet } from "@/app/api/export/csv/route";
+import {
+  POST as widgetTokenPost,
+  DELETE as widgetTokenDelete,
+} from "@/app/api/widget/token/route";
+import { GET as widgetSummaryGet } from "@/app/api/widget/summary/route";
 import { isRequestHttps } from "@/lib/server-auth";
 
 async function authenticateTestCookie() {
@@ -269,5 +274,89 @@ describe("API routes integration", () => {
       { params: Promise.resolve({ id: "does-not-exist" }) }
     );
     expect(missingDelete.status).toBe(404);
+  });
+
+  it("manages widget token lifecycle and serves authenticated widget summaries", async () => {
+    // Unauthenticated token generation is blocked.
+    const unauthPost = await widgetTokenPost();
+    expect(unauthPost.status).toBe(401);
+
+    // Summary rejects requests when widget access is disabled.
+    const disabledSummary = await widgetSummaryGet(
+      new NextRequest("http://localhost/api/widget/summary")
+    );
+    expect(disabledSummary.status).toBe(401);
+
+    await authenticateTestCookie();
+
+    // Configure EDD and add a session today.
+    await settingsPut(
+      new NextRequest("http://localhost/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ dueDate: "2027-02-15", babyName: "Bean" }),
+      })
+    );
+
+    const startMs = Date.UTC(2026, 11, 30, 6, 0, 0);
+    await sessionsPost(
+      new NextRequest("http://localhost/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          id: "w-session-1",
+          startedAtMs: startMs,
+          endedAtMs: startMs + 11 * 60_000,
+          durationMs: 11 * 60_000,
+          totalPausedMs: 0,
+          targetKicks: 10,
+          kicks: Array.from({ length: 10 }, (_, idx) => ({
+            sequenceNumber: idx + 1,
+            recordedAtMs: startMs + idx * 60_000,
+            elapsedMs: idx * 60_000,
+          })),
+        }),
+      })
+    );
+
+    // Generate widget token.
+    const tokenRes = await widgetTokenPost();
+    expect(tokenRes.status).toBe(200);
+    const { widgetToken } = (await tokenRes.json()) as { widgetToken: string };
+    expect(widgetToken).toHaveLength(48);
+
+    // Wrong token is rejected.
+    const wrongTokenRes = await widgetSummaryGet(
+      new NextRequest("http://localhost/api/widget/summary", {
+        headers: { Authorization: "Bearer wrong-token" },
+      })
+    );
+    expect(wrongTokenRes.status).toBe(401);
+
+    // Valid Bearer token returns gestational info, today count, and last session.
+    const summaryRes = await widgetSummaryGet(
+      new NextRequest(
+        "http://localhost/api/widget/summary?date=2026-12-30&tzOffsetMinutes=-480",
+        {
+          headers: { Authorization: `Bearer ${widgetToken}` },
+        }
+      )
+    );
+    expect(summaryRes.status).toBe(200);
+    const summary = await summaryRes.json();
+    expect(summary.babyName).toBe("Bean");
+    expect(summary.gestational.label).toBe("33w 2d");
+    expect(summary.today.sessionCount).toBe(1);
+    expect(summary.today.averageDurationLabel).toBe("11 min");
+    expect(summary.lastSession.kickCount).toBe(10);
+
+    // Disable widget clears token and blocks further calls.
+    const disableRes = await widgetTokenDelete();
+    expect(disableRes.status).toBe(200);
+
+    const afterDisable = await widgetSummaryGet(
+      new NextRequest("http://localhost/api/widget/summary", {
+        headers: { Authorization: `Bearer ${widgetToken}` },
+      })
+    );
+    expect(afterDisable.status).toBe(401);
   });
 });

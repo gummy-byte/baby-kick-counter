@@ -25,6 +25,7 @@ const SCHEMA_SQL = `
     theme_preference TEXT NOT NULL DEFAULT 'system',
     haptics_enabled INTEGER NOT NULL DEFAULT 1,
     target_kicks INTEGER NOT NULL DEFAULT 10,
+    widget_token TEXT,
     updated_at TEXT NOT NULL
   );
 
@@ -68,6 +69,14 @@ export function createDatabase(dbPath: string): DatabaseHolder {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.exec(SCHEMA_SQL);
+
+  // Ensure new columns exist when upgrading an existing SQLite database volume.
+  const settingsCols = sqlite
+    .prepare("PRAGMA table_info(settings)")
+    .all() as Array<{ name: string }>;
+  if (!settingsCols.some((col) => col.name === "widget_token")) {
+    sqlite.exec("ALTER TABLE settings ADD COLUMN widget_token TEXT");
+  }
 
   const now = new Date().toISOString();
   sqlite

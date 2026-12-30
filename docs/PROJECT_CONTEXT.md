@@ -20,6 +20,7 @@
   - `POST /api/auth/login` & `POST /api/auth/logout`: Private household authentication using an environment-configured passcode/credentials and an HMAC-signed, long-lived `HttpOnly` cookie.
   - `GET/POST /api/sessions` & `PATCH/DELETE /api/sessions/[id]`: CRUD for Count-to-10 sessions, individual kick timestamps, tags, and notes.
   - `GET/PUT /api/settings`: Stores Estimated Due Date (EDD) and UI preferences (e.g., theme/sound feedback).
+  - `GET/POST/DELETE /api/widget/*`: Token-secured `GET /api/widget/summary` and authenticated token management (`POST/DELETE /api/widget/token`) for iOS Scriptable Home/Lock Screen widgets.
   - `GET /api/export/csv`: Exports session history in CSV format alongside a printable/PDF-ready web summary route.
 - **UI Views (`app/`):**
   - **Counter (Home):** Single giant tap button (auto-starts session on first tap), visual ripple feedback, `0/10` → `10/10` progress display, live elapsed timer, Undo, Pause/Resume, Finish Early, gentle 2-hour check-in banner, and post-session tag/note sheet.

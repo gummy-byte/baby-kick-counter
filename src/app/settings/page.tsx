@@ -31,6 +31,7 @@ export default async function SettingsPage() {
           initialTheme={settings.themePreference as ThemePreference}
           initialHaptics={settings.hapticsEnabled}
           initialTargetKicks={settings.targetKicks}
+          initialWidgetToken={settings.widgetToken}
         />
       </main>
       <BottomNav />
