@@ -90,12 +90,11 @@ In your GitHub repository → **Settings → Secrets and variables → Actions**
 
 | Secret | Required | Example / Notes |
 | --- | --- | --- |
-| `VPS_HOST` | Yes | Your VPS IP or domain (e.g. `203.0.113.10`) |
+| `VPS_HOST` | Yes | Your VPS IP (or `ip:port` if using a custom SSH port) |
 | `VPS_USER` | Yes | SSH user on the VPS (e.g. `deploy` or `root`) |
 | `VPS_SSH_KEY` | Yes | Private key contents (e.g. `~/.ssh/baby_kick_deploy`) |
 | `VPS_APP_DIR` | Yes | Absolute path to repo on VPS (e.g. `/opt/baby-kick-counter`) |
-| `VPS_PORT` | No | Custom SSH port if not `22` |
-| `VPS_KNOWN_HOSTS` | No | Output of `ssh-keyscan -H your-vps-ip` for strict host verification |
+| `VPS_PORT` | No | Custom SSH port if not `22` (if not included as `ip:port` in `VPS_HOST`) |
 
 ## 5. Install on iPhone Home Screen
 
