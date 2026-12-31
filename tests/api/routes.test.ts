@@ -34,6 +34,7 @@ import { GET as widgetSummaryGet } from "@/app/api/widget/summary/route";
 import { POST as widgetActionPost } from "@/app/api/widget/action/route";
 import {
   GET as activeSessionGet,
+  POST as activeSessionPost,
   PUT as activeSessionPut,
 } from "@/app/api/active-session/route";
 import { isRequestHttps } from "@/lib/server-auth";
@@ -536,5 +537,131 @@ describe("API routes integration", () => {
       })
     );
     expect((await discardRes.json()).summary.activeSession).toBeNull();
+  });
+
+  it("merges PWA and widget taps into one session and prevents stale browser overwrites", async () => {
+    expect(
+      (
+        await activeSessionPost(
+          new NextRequest("http://localhost/api/active-session", {
+            method: "POST",
+            body: JSON.stringify({ action: "tap" }),
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    await authenticateTestCookie();
+    await settingsPut(
+      new NextRequest("http://localhost/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ targetKicks: 10 }),
+      })
+    );
+    const { widgetToken } = (await (await widgetTokenPost()).json()) as {
+      widgetToken: string;
+    };
+
+    const t0 = Date.UTC(2026, 11, 31, 4, 0, 0);
+
+    // 1. User starts session with 1 tap inside the PWA.
+    const pwaTap1 = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "tap", id: "pwa-k1", ts: t0 }),
+      })
+    );
+    expect(pwaTap1.status).toBe(200);
+    const pwaSession = (await pwaTap1.json()).activeSession;
+    expect(pwaSession.kicks).toHaveLength(1);
+
+    // 2. User switches to Home Screen and taps 4 times on the widget (plus 1 retry duplicate).
+    const widgetRes = await widgetActionPost(
+      new NextRequest("http://localhost/api/widget/action", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${widgetToken}` },
+        body: JSON.stringify({
+          ops: [
+            { id: "w-1", type: "tap", ts: t0 + 10_000 },
+            { id: "w-1", type: "tap", ts: t0 + 10_500 }, // same op id retry ignored
+            { id: "w-2", type: "tap", ts: t0 + 20_000 },
+            { id: "w-3", type: "tap", ts: t0 + 30_000 },
+            { id: "w-4", type: "tap", ts: t0 + 40_000 },
+          ],
+        }),
+      })
+    );
+    expect(widgetRes.status).toBe(200);
+    const widgetActive = (await widgetRes.json()).summary.activeSession;
+    expect(widgetActive.id).toBe(pwaSession.id);
+    expect(widgetActive.kicks).toHaveLength(5);
+
+    // 3. Stale browser PUT with only 1 kick must NOT overwrite the server's 5 kicks.
+    const stalePut = await activeSessionPut(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "PUT",
+        body: JSON.stringify({ activeSession: pwaSession }),
+      })
+    );
+    expect(stalePut.status).toBe(200);
+    expect((await stalePut.json()).activeSession.kicks).toHaveLength(5);
+
+    // 4. Atomic PWA pause, resume, tap, undo, and discard preserve server count cleanly.
+    const pausedRes = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "pause", ts: t0 + 50_000 }),
+      })
+    );
+    expect((await pausedRes.json()).activeSession.pausedAtMs).toBe(t0 + 50_000);
+
+    const resumedRes = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "resume", ts: t0 + 60_000 }),
+      })
+    );
+    const resumedBody = await resumedRes.json();
+    expect(resumedBody.activeSession.pausedAtMs).toBeNull();
+    expect(resumedBody.activeSession.totalPausedMs).toBe(10_000);
+
+    const pwaTap6 = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "tap", id: "pwa-k6", ts: t0 + 70_000 }),
+      })
+    );
+    expect((await pwaTap6.json()).activeSession.kicks).toHaveLength(6);
+
+    const discardRes = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "discard" }),
+      })
+    );
+    expect((await discardRes.json()).activeSession).toBeNull();
+
+    // Batch ops and validation checks on POST /api/active-session.
+    const batchPwa = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({
+          ops: [
+            { id: "b-1", type: "tap", ts: t0 + 100_000 },
+            { id: "b-2", type: "tap", ts: t0 + 110_000 },
+          ],
+        }),
+      })
+    );
+    expect(batchPwa.status).toBe(200);
+    expect((await batchPwa.json()).activeSession.kicks).toHaveLength(2);
+
+    const invalidPwaOp = await activeSessionPost(
+      new NextRequest("http://localhost/api/active-session", {
+        method: "POST",
+        body: JSON.stringify({ action: "not-valid" }),
+      })
+    );
+    expect(invalidPwaOp.status).toBe(400);
   });
 });

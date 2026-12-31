@@ -192,6 +192,11 @@ function buildLayoutRenderFunction(style: WidgetLayoutStyle): string {
   countText.textColor = textColor;
   mid.addSpacer();
   if (active) {
+    if (pendingCount > 0) {
+      const q = mid.addText(\`Queued (\${pendingCount}) • \`);
+      q.font = Font.systemFont(11);
+      q.textColor = mutedColor;
+    }
     addLiveTimer(mid, active, 15, accentColor);
   } else {
     const idleInfo = mid.addText(
@@ -348,12 +353,13 @@ function buildLayoutRenderFunction(style: WidgetLayoutStyle): string {
   top.centerAlignContent();
   addBadge(top, trimesterLabel ? \`\${weekLabel} • \${trimesterLabel}\` : weekLabel);
   top.addSpacer();
-  if (active) {
-    addLiveTimer(top, active, 13, accentColor);
-  } else if (pendingCount > 0) {
-    const q = top.addText(\`Queued (\${pendingCount})\`);
+  if (pendingCount > 0) {
+    const q = top.addText(\`Queued (\${pendingCount})\${active ? " • " : ""}\`);
     q.font = Font.systemFont(11);
     q.textColor = mutedColor;
+  }
+  if (active) {
+    addLiveTimer(top, active, 13, accentColor);
   }
 
   widget.addSpacer(8);
@@ -500,8 +506,8 @@ function formatDurationHuman(ms) {
   return mins > 0 ? \`\${hrs}h \${mins}m\` : \`\${hrs}h\`;
 }
 
-function applyOpLocally(cache, op) {
-  const summary = cache.summary || {
+function applyOpToSummary(existingSummary, op) {
+  const summary = existingSummary || {
     babyName: null,
     dueDate: null,
     targetKicks: 10,
@@ -522,6 +528,11 @@ function applyOpLocally(cache, op) {
   let active = summary.activeSession;
 
   if (op.type === "tap") {
+    const kickId = op.id || \`k_\${op.ts}\`;
+    if (active && active.kicks.some((k) => k.id === kickId || k.recordedAtMs === op.ts)) {
+      return summary;
+    }
+
     if (!active) {
       active = {
         id: \`local_\${op.ts}\`,
@@ -529,7 +540,7 @@ function applyOpLocally(cache, op) {
         pausedAtMs: null,
         totalPausedMs: 0,
         targetKicks,
-        kicks: [{ id: \`k_\${op.ts}_1\`, sequenceNumber: 1, recordedAtMs: op.ts, elapsedMs: 0 }],
+        kicks: [{ id: kickId, sequenceNumber: 1, recordedAtMs: op.ts, elapsedMs: 0 }],
       };
     } else {
       const pausedTotal =
@@ -544,7 +555,7 @@ function applyOpLocally(cache, op) {
         kicks: [
           ...active.kicks,
           {
-            id: \`k_\${op.ts}_\${active.kicks.length + 1}\`,
+            id: kickId,
             sequenceNumber: active.kicks.length + 1,
             recordedAtMs: op.ts,
             elapsedMs,
@@ -605,14 +616,23 @@ function applyOpLocally(cache, op) {
   }
 
   summary.updatedAt = new Date(op.ts).toISOString();
-  cache.summary = summary;
+  return summary;
+}
+
+function applyOpLocally(cache, op) {
+  cache.summary = applyOpToSummary(cache.summary, op);
   cache.pendingOps.push(op);
   cache.lastActionAt = Date.now();
   return cache;
 }
 
-async function syncPendingOps(cache, timeoutSeconds) {
-  if (!cache.pendingOps || cache.pendingOps.length === 0) return false;
+async function syncPendingOps(timeoutSeconds) {
+  const initialCache = loadCache();
+  if (!initialCache.pendingOps || initialCache.pendingOps.length === 0) return false;
+
+  const opsToSend = initialCache.pendingOps.slice();
+  const sentIds = new Set(opsToSend.map((o) => o.id));
+
   const req = new Request(\`\${APP_URL}/api/widget/action\`);
   req.method = "POST";
   req.headers = {
@@ -620,18 +640,25 @@ async function syncPendingOps(cache, timeoutSeconds) {
     "Content-Type": "application/json",
   };
   req.body = JSON.stringify({
-    ops: cache.pendingOps,
+    ops: opsToSend,
     date: localDate,
     tzOffsetMinutes: tzOffset,
   });
   req.timeoutInterval = timeoutSeconds;
   const res = await req.loadJSON();
   if (res && res.summary && !res.error) {
-    cache.summary = res.summary;
-    cache.pendingOps = [];
-    cache.lastSyncedAt = Date.now();
-    cache.lastActionAt = Date.now();
-    saveCache(cache);
+    // Re-read cache from disk so rapid back-to-back taps are never wiped out by an older response.
+    const latest = loadCache();
+    const remainingOps = latest.pendingOps.filter((o) => !sentIds.has(o.id));
+    let mergedSummary = res.summary;
+    for (const rem of remainingOps) {
+      mergedSummary = applyOpToSummary(mergedSummary, rem);
+    }
+    latest.summary = mergedSummary;
+    latest.pendingOps = remainingOps;
+    latest.lastSyncedAt = Date.now();
+    latest.lastActionAt = Date.now();
+    saveCache(latest);
     return true;
   }
   return false;
@@ -653,12 +680,18 @@ async function handleWidgetAction() {
   const actionId = String(args.widgetAction.id);
   if (actionId === "tap" || actionId === "undo" || actionId === "finish") {
     const cache = loadCache();
-    applyOpLocally(cache, { type: actionId, ts: Date.now() });
+    const nowTs = Date.now();
+    const op = {
+      id: \`w_\${nowTs}_\${Math.random().toString(36).slice(2, 8)}\`,
+      type: actionId,
+      ts: nowTs,
+    };
+    applyOpLocally(cache, op);
     saveCache(cache);
     try {
-      await syncPendingOps(cache, 2);
+      await syncPendingOps(6);
     } catch (err) {
-      // Offline or slow signal: local state is already saved and will flush automatically later.
+      // Offline or slow signal: local state is saved and will auto-flush on render or next tap.
     }
   }
   Script.complete();
@@ -705,20 +738,26 @@ async function buildWidget() {
   widget.backgroundColor = bgColor;
   widget.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 
-  const cache = loadCache();
-  const justActed = cache.lastActionAt > 0 && Date.now() - cache.lastActionAt < 5000;
+  const initialCache = loadCache();
+  const justActed =
+    initialCache.lastActionAt > 0 && Date.now() - initialCache.lastActionAt < 5000;
 
-  // Skip redundant network fetch immediately after an interactive button tap (renders in ~0ms).
-  if (!justActed) {
+  // Always retry flushing queued ops if any remain; otherwise skip redundant fetch right after a tap.
+  if (initialCache.pendingOps.length > 0) {
     try {
-      if (cache.pendingOps.length > 0) {
-        await syncPendingOps(cache, 4);
-      } else {
-        const fresh = await fetchSummary(5);
-        if (fresh && !fresh.error) {
-          cache.summary = fresh;
-          cache.lastSyncedAt = Date.now();
-          saveCache(cache);
+      await syncPendingOps(6);
+    } catch (err) {
+      // Render gracefully from cached local data when offline.
+    }
+  } else if (!justActed) {
+    try {
+      const fresh = await fetchSummary(6);
+      if (fresh && !fresh.error) {
+        const latest = loadCache();
+        if (latest.pendingOps.length === 0) {
+          latest.summary = fresh;
+          latest.lastSyncedAt = Date.now();
+          saveCache(latest);
         }
       }
     } catch (err) {
@@ -726,6 +765,7 @@ async function buildWidget() {
     }
   }
 
+  const cache = loadCache();
   const data = cache.summary;
   const family = config.widgetFamily || "${selectedOption.recommendedSize.toLowerCase()}";
   const canInteract = typeof widget.addButton === "function";

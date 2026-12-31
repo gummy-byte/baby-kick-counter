@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const VALID_OP_TYPES = new Set<WidgetActionOpType>(["tap", "undo", "finish", "discard"]);
 
 interface WidgetActionBody {
+  id?: unknown;
   action?: unknown;
   ts?: unknown;
   ops?: unknown;
@@ -25,7 +26,7 @@ function parseWidgetOps(body: WidgetActionBody): WidgetActionOp[] | null {
       if (typeof rawOp !== "object" || rawOp === null) {
         return null;
       }
-      const record = rawOp as { type?: unknown; ts?: unknown };
+      const record = rawOp as { id?: unknown; type?: unknown; ts?: unknown };
       if (
         typeof record.type !== "string" ||
         !VALID_OP_TYPES.has(record.type as WidgetActionOpType)
@@ -33,6 +34,7 @@ function parseWidgetOps(body: WidgetActionBody): WidgetActionOp[] | null {
         return null;
       }
       parsed.push({
+        id: typeof record.id === "string" ? record.id : undefined,
         type: record.type as WidgetActionOpType,
         ts: typeof record.ts === "number" && Number.isFinite(record.ts) ? record.ts : undefined,
       });
@@ -46,6 +48,7 @@ function parseWidgetOps(body: WidgetActionBody): WidgetActionOp[] | null {
   ) {
     return [
       {
+        id: typeof body.id === "string" ? body.id : undefined,
         type: body.action as WidgetActionOpType,
         ts: typeof body.ts === "number" && Number.isFinite(body.ts) ? body.ts : undefined,
       },

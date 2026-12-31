@@ -31,6 +31,8 @@ describe("widget script and DB migration", () => {
       expect(script).toContain("applyTimerStyle");
       expect(script).toContain("FileManager.local()");
       expect(script).toContain("/api/widget/action");
+      expect(script).toContain("sentIds");
+      expect(script).toContain("applyOpToSummary");
 
       if (option.id === "ring") {
         expect(script).toContain('style: "circular"');

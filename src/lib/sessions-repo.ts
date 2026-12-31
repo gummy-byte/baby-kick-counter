@@ -12,7 +12,9 @@ import {
   classifyTimeOfDay,
   computeElapsedMs,
   formatDurationHuman,
+  pauseSession,
   recordKick,
+  resumeSession,
   undoLastKick,
   type ActiveKick,
   type ActiveSessionState,
@@ -356,9 +358,16 @@ export interface WidgetSummaryResponse {
   updatedAt: string;
 }
 
-export type WidgetActionOpType = "tap" | "undo" | "finish" | "discard";
+export type WidgetActionOpType =
+  | "tap"
+  | "undo"
+  | "finish"
+  | "discard"
+  | "pause"
+  | "resume";
 
 export interface WidgetActionOp {
+  id?: string;
   type: WidgetActionOpType;
   ts?: number;
 }
@@ -512,36 +521,56 @@ export function saveServerActiveSession(
 }
 
 /**
- * Applies one or more queued interactive widget operations (tap, undo, finish, discard)
- * and automatically archives the session when the kick target is reached.
+ * Applies one or more queued interactive operations (tap, undo, pause, resume, finish, discard)
+ * atomically against the singleton active_session row.
  */
 export function applyWidgetOperations(
   ops: WidgetActionOp[],
-  options: { referenceDate?: string; tzOffsetMinutes?: number } = {},
+  options: {
+    referenceDate?: string;
+    tzOffsetMinutes?: number;
+    autoComplete?: boolean;
+  } = {},
   db: AppDatabase = getDb()
 ): WidgetActionResult {
   const currentSettings = getSettings(db);
+  const autoComplete = options.autoComplete !== false;
   let current = getActiveSession(db);
   const completedSessions: SessionRecord[] = [];
 
   for (const op of ops) {
     const opTime =
       typeof op.ts === "number" && Number.isFinite(op.ts) ? Math.round(op.ts) : Date.now();
+    const opId =
+      typeof op.id === "string" && op.id.trim().length > 0
+        ? op.id.trim().slice(0, 100)
+        : null;
 
     if (op.type === "tap") {
-      // Avoid duplicate kicks if an identical timestamp was already recorded during a retry.
+      // Avoid duplicate kicks if an identical operation ID or timestamp was already recorded during a retry.
       const isDuplicate =
         current !== null &&
-        current.kicks.some((existing) => existing.recordedAtMs === opTime);
+        current.kicks.some(
+          (existing) =>
+            (opId !== null && existing.id === opId) || existing.recordedAtMs === opTime
+        );
       if (isDuplicate) {
         continue;
       }
 
       const effectiveTime =
         current !== null && opTime < current.startedAtMs ? Date.now() : opTime;
-      const updated = recordKick(current, effectiveTime, currentSettings.targetKicks);
+      let updated = recordKick(current, effectiveTime, currentSettings.targetKicks);
 
-      if (updated.kicks.length >= updated.targetKicks) {
+      // Preserve caller's operation ID on the newly recorded kick for retry idempotency.
+      if (opId !== null && updated.kicks.length > (current?.kicks.length ?? 0)) {
+        const kicksCopy = [...updated.kicks];
+        const lastIdx = kicksCopy.length - 1;
+        kicksCopy[lastIdx] = { ...kicksCopy[lastIdx], id: opId };
+        updated = { ...updated, kicks: kicksCopy };
+      }
+
+      if (autoComplete && updated.kicks.length >= updated.targetKicks) {
         const durationMs = computeElapsedMs(updated, effectiveTime);
         const saved = createSession(
           {
@@ -565,6 +594,14 @@ export function applyWidgetOperations(
     } else if (op.type === "undo") {
       const updated = undoLastKick(current);
       current = saveServerActiveSession(updated, db);
+    } else if (op.type === "pause") {
+      if (current) {
+        current = saveServerActiveSession(pauseSession(current, opTime), db);
+      }
+    } else if (op.type === "resume") {
+      if (current) {
+        current = saveServerActiveSession(resumeSession(current, opTime), db);
+      }
     } else if (op.type === "finish") {
       if (current && current.kicks.length > 0) {
         const endTime = Math.max(opTime, current.startedAtMs);

@@ -24,5 +24,6 @@ All notable changes to this project will be documented in this file.
 - Changed default host bind port in `docker-compose.yml` and `docs/DEPLOYMENT.md` from `3000` to `3001`.
 
 ### Fixed
+- Fixed widget-to-PWA active session count desync (e.g., 5 widget taps showing as 1 in the browser) by switching PWA taps to atomic `POST /api/active-session` (`keepalive: true`), guarding `PUT /api/active-session` against stale lower-count overwrites, adding `op.id` deduplication, fixing the Scriptable `pendingOps` rapid-tap race condition + raising timeout from 2s to 6s + surfacing `Queued (N)` on all 4 styles, and pulling fresh server state on mount, `pageshow`, wake retry, and 5s intervals in `KickCounterView`.
 - Switched `Dockerfile` `deps` and `builder` stages to `node:22-bookworm` so `better-sqlite3` compiles cleanly with preinstalled build tools (`python3`, `make`, `g++`) while keeping `runner` slim.
 - Improved mobile scrolling across pages and modal dialogs (`overflow-x: clip`, `scroll-padding-bottom`, `.safe-pb-nav` safe-area clearance, scrollable `<dialog>` sheets, and removed nested scroll trapping on the History chart SVG).

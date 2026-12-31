@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -40,20 +40,25 @@ interface Ripple {
 }
 
 /**
- * Fires a non-blocking sync of the active Count-to-10 session to SQLite for iPhone widget parity.
+ * Fires a keepalive PUT sync for offline catch-up without clobbering newer widget taps.
  */
-function syncActiveSessionToServer(next: ActiveSessionState | null): void {
+function syncActiveSessionToServer(
+  next: ActiveSessionState | null,
+  force = false
+): void {
   void fetch("/api/active-session", {
     method: "PUT",
+    keepalive: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ activeSession: next }),
+    body: JSON.stringify({ activeSession: next, force }),
   }).catch(() => {
-    // Offline or transient network error; localStorage remains the source of truth until reconnect.
+    // Offline or transient network error; localStorage remains intact until reconnect.
   });
 }
 
 /**
- * Primary Count-to-10 kick counter screen with timestamp-safe background persistence.
+ * Primary Count-to-10 kick counter screen with timestamp-safe background persistence
+ * and atomic two-way sync with the iPhone Home Screen widget.
  */
 export function KickCounterView({
   targetKicks,
@@ -75,7 +80,127 @@ export function KickCounterView({
     initialLatestSession
   );
 
-  // Reconcile server active session (from iPhone widget) with localStorage on mount.
+  // Monotonic mutation sequence prevents older in-flight responses from overwriting newer local taps.
+  const mutationSeqRef = useRef(0);
+  const wrapUpOpenRef = useRef(false);
+
+  useEffect(() => {
+    wrapUpOpenRef.current = wrapUpOpen;
+  }, [wrapUpOpen]);
+
+  const applyServerSnapshot = useCallback(
+    (
+      serverActive: ActiveSessionState | null,
+      serverLatest: SessionRecord | null,
+      seqAtStart: number
+    ) => {
+      if (seqAtStart !== mutationSeqRef.current) {
+        return;
+      }
+
+      if (serverLatest) {
+        setLatestSession(serverLatest);
+      }
+
+      if (serverActive) {
+        setActiveSession(serverActive);
+        saveActiveSession(serverActive);
+        setNowMs(Date.now());
+        if (
+          serverActive.kicks.length >= serverActive.targetKicks &&
+          !wrapUpOpenRef.current
+        ) {
+          setIsEarlyFinish(false);
+          setWrapUpEndMs(
+            serverActive.kicks[serverActive.kicks.length - 1]?.recordedAtMs ?? Date.now()
+          );
+          setWrapUpOpen(true);
+        }
+      } else {
+        const currentLocal = loadActiveSession();
+        if (
+          currentLocal &&
+          serverLatest &&
+          serverLatest.id === currentLocal.id
+        ) {
+          setActiveSession(null);
+          clearActiveSession();
+          setWrapUpOpen(false);
+        } else if (currentLocal) {
+          // Local session started while offline; keep it and push once server has no active session.
+          setActiveSession(currentLocal);
+          syncActiveSessionToServer(currentLocal);
+        } else {
+          setActiveSession(null);
+        }
+      }
+    },
+    []
+  );
+
+  const pullFromServer = useCallback(async () => {
+    const seqAtStart = mutationSeqRef.current;
+    try {
+      const res = await fetch("/api/active-session", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        activeSession: ActiveSessionState | null;
+        latestSession: SessionRecord | null;
+      };
+      applyServerSnapshot(data.activeSession, data.latestSession, seqAtStart);
+    } catch {
+      // Offline resume: keep localStorage active session untouched.
+    }
+  }, [applyServerSnapshot]);
+
+  const sendAtomicOp = useCallback(
+    (op: { action: "tap" | "undo" | "pause" | "resume" | "discard"; id?: string; ts?: number }) => {
+      const seqAtSend = mutationSeqRef.current;
+      void fetch("/api/active-session", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(op),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            activeSession: ActiveSessionState | null;
+            latestSession: SessionRecord | null;
+          };
+          if (seqAtSend !== mutationSeqRef.current) {
+            return;
+          }
+          if (data.latestSession) {
+            setLatestSession(data.latestSession);
+          }
+          if (data.activeSession) {
+            setActiveSession(data.activeSession);
+            saveActiveSession(data.activeSession);
+            if (
+              data.activeSession.kicks.length >= data.activeSession.targetKicks &&
+              !wrapUpOpenRef.current
+            ) {
+              setIsEarlyFinish(false);
+              setWrapUpEndMs(
+                data.activeSession.kicks[data.activeSession.kicks.length - 1]?.recordedAtMs ??
+                  Date.now()
+              );
+              setWrapUpOpen(true);
+            }
+          } else {
+            setActiveSession(null);
+            clearActiveSession();
+          }
+        })
+        .catch(() => {
+          // Offline tap: localStorage already holds the optimistic state.
+        });
+    },
+    []
+  );
+
+  // Reconcile server active session with localStorage on mount and pull fresh live state immediately.
   useEffect(() => {
     const stored = loadActiveSession();
     let chosen: ActiveSessionState | null = initialActiveSession;
@@ -92,7 +217,6 @@ export function KickCounterView({
         saveActiveSession(initialActiveSession);
       }
     } else if (stored && !initialActiveSession) {
-      // If the widget already completed this session on the server, clear stale local state.
       if (initialLatestSession && initialLatestSession.id === stored.id) {
         clearActiveSession();
         chosen = null;
@@ -116,57 +240,52 @@ export function KickCounterView({
       }
     }
     setHydrated(true);
-  }, [initialActiveSession, initialLatestSession]);
 
-  // Re-sync wall clock and pull any widget taps whenever Safari wakes from background or screen lock.
+    // Always pull live server state on mount to bypass Next.js client router or BFCache staleness.
+    void pullFromServer();
+  }, [initialActiveSession, initialLatestSession, pullFromServer]);
+
+  // Re-sync wall clock and pull widget taps on wake (visibilitychange, focus, pageshow) and every 5s.
   useEffect(() => {
-    async function syncFromServer() {
+    let retryTimer: number | null = null;
+
+    function triggerWakeSync() {
       if (document.visibilityState !== "visible") {
         return;
       }
       setNowMs(Date.now());
-      try {
-        const res = await fetch("/api/active-session", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          activeSession: ActiveSessionState | null;
-          latestSession: SessionRecord | null;
-        };
-        if (data.latestSession) {
-          setLatestSession(data.latestSession);
-        }
-        if (data.activeSession) {
-          setActiveSession(data.activeSession);
-          saveActiveSession(data.activeSession);
-        } else {
-          // If the widget completed or cleared the active session, reflect that locally.
-          const currentLocal = loadActiveSession();
-          if (
-            currentLocal &&
-            data.latestSession &&
-            data.latestSession.id === currentLocal.id
-          ) {
-            setActiveSession(null);
-            clearActiveSession();
-            setWrapUpOpen(false);
-          }
-        }
-      } catch {
-        // Offline resume: keep localStorage active session untouched.
+      void pullFromServer();
+      // iOS sometimes wakes JS before Wi-Fi/cellular resumes; retry once shortly after wake.
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
       }
+      retryTimer = window.setTimeout(() => {
+        if (document.visibilityState === "visible") {
+          void pullFromServer();
+        }
+      }, 900);
     }
 
-    function handleVisibility() {
-      void syncFromServer();
-    }
+    document.addEventListener("visibilitychange", triggerWakeSync);
+    window.addEventListener("focus", triggerWakeSync);
+    window.addEventListener("pageshow", triggerWakeSync);
 
-    document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("focus", handleVisibility);
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !wrapUpOpenRef.current) {
+        void pullFromServer();
+      }
+    }, 5000);
+
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("focus", handleVisibility);
+      document.removeEventListener("visibilitychange", triggerWakeSync);
+      window.removeEventListener("focus", triggerWakeSync);
+      window.removeEventListener("pageshow", triggerWakeSync);
+      window.clearInterval(pollInterval);
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
     };
-  }, []);
+  }, [pullFromServer]);
 
   // Update visible timer every 250ms while an active session is running.
   useEffect(() => {
@@ -187,15 +306,13 @@ export function KickCounterView({
     }, 700);
   }
 
-  function updateSession(next: ActiveSessionState | null, syncRemote = true) {
+  function updateLocalSession(next: ActiveSessionState | null) {
+    mutationSeqRef.current += 1;
     setActiveSession(next);
     if (next) {
       saveActiveSession(next);
     } else {
       clearActiveSession();
-    }
-    if (syncRemote) {
-      syncActiveSessionToServer(next);
     }
   }
 
@@ -214,7 +331,9 @@ export function KickCounterView({
     }
 
     const updated = recordKick(activeSession, tapTime, targetKicks);
-    updateSession(updated);
+    const latestKick = updated.kicks[updated.kicks.length - 1];
+    updateLocalSession(updated);
+    sendAtomicOp({ action: "tap", id: latestKick?.id, ts: tapTime });
 
     if (updated.kicks.length >= updated.targetKicks) {
       setIsEarlyFinish(false);
@@ -225,7 +344,8 @@ export function KickCounterView({
 
   function handleUndo() {
     const updated = undoLastKick(activeSession);
-    updateSession(updated);
+    updateLocalSession(updated);
+    sendAtomicOp({ action: "undo" });
     setNowMs(Date.now());
   }
 
@@ -234,9 +354,11 @@ export function KickCounterView({
     const now = Date.now();
     setNowMs(now);
     if (activeSession.pausedAtMs !== null) {
-      updateSession(resumeSession(activeSession, now));
+      updateLocalSession(resumeSession(activeSession, now));
+      sendAtomicOp({ action: "resume", ts: now });
     } else {
-      updateSession(pauseSession(activeSession, now));
+      updateLocalSession(pauseSession(activeSession, now));
+      sendAtomicOp({ action: "pause", ts: now });
     }
   }
 
@@ -284,7 +406,7 @@ export function KickCounterView({
 
     const data = (await response.json()) as { session: SessionRecord };
     setLatestSession(data.session);
-    updateSession(null, false);
+    updateLocalSession(null);
     setWrapUpOpen(false);
     setSavedBanner(
       `Saved ${data.session.kickCount} movements in ${formatDurationHuman(data.session.durationMs)}.`
@@ -292,7 +414,8 @@ export function KickCounterView({
   }
 
   function handleDiscardSession() {
-    updateSession(null);
+    updateLocalSession(null);
+    sendAtomicOp({ action: "discard" });
     setWrapUpOpen(false);
   }
 
